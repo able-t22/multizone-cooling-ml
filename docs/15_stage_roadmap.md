@@ -205,24 +205,37 @@ standard-deviation visualisations. Focused unit tests cover telemetry
 selection/validation and Stage 15 chart transformations; a headless Streamlit
 startup test covers application launch.
 
-The Stage 1 and Stage 15 workflows passed on commit
-`32cfb9446ca94729b6a1f6e544cef6b41bbe333f` (runs `48992458005` and
-`48992457978`). The dashboard visualisation commit `f988766` passed Stage 1
-(run `48994087730`); the Stage 15 workflow for that commit was still in
-progress at the time of the last audit. A subsequent documentation/provenance
-update and new Git-revision tests are being validated by fresh workflows.
-Do not count a workflow as passed until its conclusion is recorded as success.
+## Final acceptance and validation record
 
-The final five-seed evaluation and its interpretation are documented in
-`reports/stage15_final_evaluation_interpretation.md`. The runner now captures
-the checked-out Git commit in the metrics JSON, experiment manifest and
-generated report, so a newly generated artifact can be traced to its source
-revision. The previous archived artifact did not contain this field; its
-workflow metadata identifies the commit used for that run. The README provides
-setup, evaluation and dashboard instructions, while `docs/demo_guide.md`
-provides a demonstration sequence and research handoff checklist.
+The simulation-first software scope defined in this roadmap has completed its
+implementation, documentation and automated validation. The latest pull-request
+validation ran against PR head `a8937b8ef7ad63caf62bd07fd42df1dfc6307b0e`:
 
-Remaining acceptance work is limited to validating the latest provenance and
-documentation changes, auditing the newly generated final artifact and
-confirming the end-to-end handoff. Real hardware, HIL and sensor/actuator
-commissioning remain explicitly out of scope for this simulation-first project.
+- Stage 1 Diagnostics Validation: run `48994529048` — **success**.
+- Stage 15 Final Evaluation and Ablations: run `48994529054` — **success**.
+- Stage 15 passed source/dashboard compilation, dashboard dependency checks,
+  the complete pytest suite, the smoke evaluation, the full five-seed evaluation,
+  output verification and artifact upload.
+
+The uploaded Stage 15 artifact was independently audited (artifact
+`16625845009`, 28 files, approximately 14 MB). It contains the aggregate
+metrics JSON, Markdown report, experiment manifest, and per-seed benchmark
+datasets, metrics, closed-loop metrics and diagnostic plots for seeds 2026–2030.
+Each seed contains 24,950 benchmark data rows; all ten PNG diagnostic plots
+were verified as readable images. Aggregate summaries report five observations
+per metric and do not include experiment metadata as performance metrics.
+The metrics, manifest and report consistently record the checked-out workflow
+revision `253d8ef635bd40b699539dd9ef300454752ca832` (the GitHub pull-request
+merge ref used by that workflow).
+
+The README provides setup, evaluation and dashboard instructions, and
+`docs/demo_guide.md` provides the demonstration sequence and research handoff
+checklist. The final interpretation is in
+`reports/stage15_final_evaluation_interpretation.md`.
+
+This acceptance applies only to the documented software/research prototype
+and synthetic simulator scope. It does not establish physical cooling
+performance, measured electrical power, real-world generalisation, or hardware
+safety. Physical hardware, HIL, sensor calibration and actuator commissioning
+remain out of scope. PR #16 remains open and draft against
+`development/15-stage-roadmap`; it has not been merged into `main`.
