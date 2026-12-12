@@ -1,0 +1,33 @@
+name: Stage 8 drift-aware update gating
+on:
+  push:
+    branches: [research/stage8-drift-aware-update-gating]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_drift_gate_study.py"
+      - "tests/test_drift_gate_study.py"
+      - ".github/workflows/stage8-drift-gate.yml"
+      - "src/run_guard_stress.py"
+      - "src/online_rls.py"
+jobs:
+  drift-aware-gating:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_drift_gate_study.py --seeds 2026 --out data/experiments/drift_gate_smoke
+      - run: python src/run_drift_gate_study.py --seeds 2026 2027 2028 --out data/experiments/drift_gate_full
+      - run: test -s data/experiments/drift_gate_full/drift_gate_metrics.json
+      - run: test -s data/experiments/drift_gate_full/drift_gate_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage8-drift-aware-update-gating
+          path: data/experiments/drift_gate_full/
+          if-no-files-found: error
