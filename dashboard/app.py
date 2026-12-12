@@ -95,7 +95,7 @@ with research_tab:
     else:
         metrics = json.load(metrics_upload)
         if "scenario_summary" in metrics:
-            st.markdown("### Closed-loop MPC versus fixed policy")
+            st.markdown("### Fixed control versus frozen MPC versus online-RLS MPC")
             config = metrics.get("experiment", {})
             st.caption(
                 f"Simulation-only · seeds={config.get('seeds', [])} · "
@@ -111,18 +111,21 @@ with research_tab:
                         "violation_steps": values["mean_temperature_violation_steps"],
                         "fan_energy_proxy": values["mean_fan_energy_proxy"],
                         "fallback_steps": values["mean_fallback_steps"],
+                        "accepted_RLS_updates": values.get("mean_accepted_updates"),
+                        "rejected_RLS_updates": values.get("mean_rejected_updates"),
                     })
             results = pd.DataFrame(rows)
             st.dataframe(results, use_container_width=True)
             st.bar_chart(
                 results.pivot(index="scenario", columns="policy", values="max_temperature_degC")
             )
-            st.subheader("MPC changes versus fixed policy")
+            st.subheader("Controller changes versus fixed policy")
             changes = []
             for scenario, policies in metrics["scenario_summary"].items():
-                delta = policies.get("mpc", {}).get("change_vs_fixed", {})
-                if delta:
-                    changes.append({"scenario": scenario, **delta})
+                for policy in ("mpc", "mpc_online_rls"):
+                    delta = policies.get(policy, {}).get("change_vs_fixed", {})
+                    if delta:
+                        changes.append({"scenario": scenario, "policy": policy, **delta})
             if changes:
                 st.dataframe(pd.DataFrame(changes), use_container_width=True)
         elif "models" in metrics and "seed_results" not in metrics:
@@ -147,7 +150,7 @@ with research_tab:
             horizon_rows = []
             for model_name, values_by_horizon in horizons.items():
                 for horizon, values in values_by_horizon.items():
-                    if horizon == "forecast_origins":
+                    if not isinstance(values, dict) or "mae_degC" not in values:
                         continue
                     uncertainty = values.get("uncertainty", {})
                     horizon_rows.append({
@@ -174,6 +177,32 @@ with research_tab:
             if ablation:
                 st.subheader("Fan-lag feature ablation")
                 st.json(ablation)
+        elif "phase_metrics" in metrics:
+            st.markdown("### Online RLS adaptation under synthetic thermal drift")
+            experiment = metrics.get("experiment", {})
+            st.caption(
+                f"Simulation-only · seed={experiment.get('seed', 'n/a')} · "
+                f"fan-effect scale after shift={experiment.get('fan_effect_scale_after_shift', 'n/a')} · "
+                f"forgetting factor={experiment.get('forgetting_factor', 'n/a')}"
+            )
+            phase_rows = []
+            for phase, values in metrics["phase_metrics"].items():
+                for model_name, scores in values.items():
+                    if model_name == "samples":
+                        continue
+                    phase_rows.append({
+                        "phase": phase,
+                        "model": model_name,
+                        "samples": values["samples"],
+                        "MAE °C/step": scores["mae_degC_per_step"],
+                        "RMSE °C/step": scores["rmse_degC_per_step"],
+                    })
+            if phase_rows:
+                phase_frame = pd.DataFrame(phase_rows)
+                st.dataframe(phase_frame, use_container_width=True)
+                st.bar_chart(
+                    phase_frame.pivot(index="phase", columns="model", values="MAE °C/step")
+                )
         elif "seed_results" in metrics:
             st.markdown("### Multi-seed evaluation summary")
             model_rows = []
