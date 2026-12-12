@@ -59,16 +59,17 @@ def generate_scenario_run(run_id: int, seed: int, steps: int, scenario: str) -> 
         if step % 25 == 0:
             pwm = np.clip(pwm + rng.uniform(-12, 12, size=3), 20, 95)
         workload = _scenario_workload(scenario, step, steps, rng)
-        previous = sim.temp.copy()
         row = sim.step(pwm, workload)
-        # Use the simulator's latent plant state for the next-state target;
-        # input temperatures remain the same noisy sensor observations as the
-        # other benchmark datasets.
         row["run_id"] = run_id
         row["scenario"] = scenario
-        row.update({TARGETS[i]: float(sim.temp[i] - previous[i]) for i in range(3)})
         rows.append(row)
-    return rows
+    # Match the existing benchmark's observable next-sensor-temperature target.
+    for index in range(len(rows) - 1):
+        for zone in range(3):
+            rows[index][TARGETS[zone]] = (
+                rows[index + 1][TEMPS[zone]] - rows[index][TEMPS[zone]]
+            )
+    return rows[:-1]
 
 
 def build_datasets(runs: int, steps: int, seed: int):
