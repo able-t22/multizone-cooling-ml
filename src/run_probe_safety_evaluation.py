@@ -134,6 +134,10 @@ def _run_probe_scenario(
         sequences = _probe_sequences(
             probe_baseline_pwm, horizon, probe_increment=probe_increment
         )
+        # Fault isolation applies to every candidate, including the baseline.
+        # Otherwise the baseline could keep requesting PWM from a latched-fault
+        # fan even though that fan's individual probe is omitted from the order.
+        sequences[:, :, faulted] = 0.0
         predicted = np.stack([
             _rollout_model(
                 sequence,
@@ -167,6 +171,7 @@ def _run_probe_scenario(
         if selected_index is None:
             no_safe_candidate_steps += 1
             command = last_command.copy()
+            command[faulted] = 0.0
             chosen_probe = False
             predicted_minimum_headroom = min(decision.minimum_headroom_by_candidate)
             counterfactual_safe = None
