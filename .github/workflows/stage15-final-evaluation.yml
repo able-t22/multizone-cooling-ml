@@ -17,9 +17,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest
+          python -m pip install -r requirements.txt -r requirements-dashboard.txt pytest
       - name: Compile source and dashboard
         run: python -m compileall -q src dashboard
+      - name: Verify dashboard dependencies
+        run: python -c "import pandas, streamlit; print('Dashboard dependencies available')"
       - name: Run complete test suite
         run: python -m pytest -q
       - name: Run final evaluation smoke test
