@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.thermal_sim import ThermalSimulator, SimConfig
+from src.thermal_sim_advanced import ThermalSimulator, SimConfig
 from src.excitation import FanExcitation, ExcitationConfig
 
 
