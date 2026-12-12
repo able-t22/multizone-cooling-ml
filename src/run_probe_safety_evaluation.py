@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.preprocessing import StandardScaler
 
 from run_closed_loop_evaluation import (
@@ -229,6 +230,8 @@ def run_probe_safety_evaluation(
 
     rows: list[dict[str, Any]] = []
     trace_rows: list[dict[str, Any]] = []
+    partition_manifest: dict[str, Any] = {}
+    calibration_quantiles: dict[str, list[float]] = {}
     for seed in seeds:
         train, calibration, online_validation = _training_data(
             training_runs, training_steps, seed
@@ -236,6 +239,16 @@ def run_probe_safety_evaluation(
         scaler, model, quantiles, _ = _fit_dynamics(
             train, calibration, online_validation
         )
+        partition_manifest[str(seed)] = {
+            "training_run_ids": sorted(int(v) for v in train.run_id.unique()),
+            "uncertainty_calibration_run_ids": sorted(
+                int(v) for v in calibration.run_id.unique()
+            ),
+            "online_update_validation_run_ids": sorted(
+                int(v) for v in online_validation.run_id.unique()
+            ),
+        }
+        calibration_quantiles[str(seed)] = quantiles.tolist()
         for failed_fan in (-1, 0, 1, 2):
             result = _run_probe_scenario(
                 seed=seed + 10000,
@@ -293,7 +306,19 @@ def run_probe_safety_evaluation(
             "counterfactual_scoring": "deep-copied simulator used only after the gate selects a candidate; never exposed to the gate",
             "code_revision": os.environ.get("GITHUB_SHA", "not_recorded"),
             "python_version": platform.python_version(),
+            "numpy_version": np.__version__,
+            "pandas_version": pd.__version__,
+            "scikit_learn_version": sklearn.__version__,
             "simulator_config": asdict(SimConfig(sensor_noise_std=0.0)),
+            "controller_config": {
+                "baseline_pwm": 50.0,
+                "probe_increment_pwm_percentage_points": float(probe_increment),
+                "tachometer_fault_debounce": 3,
+                "tachometer_recovery_debounce": 5,
+                "candidate_order": "rotating fan order; baseline last",
+            },
+            "uncertainty_calibration_quantiles_by_seed": calibration_quantiles,
+            "runwise_partitions_by_seed": partition_manifest,
             "simulator_only": True,
         },
         "scenario_summary": summary,
