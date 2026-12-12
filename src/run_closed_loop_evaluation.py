@@ -94,6 +94,7 @@ def _rollout_model(
     scaler: StandardScaler,
     model: Ridge,
     heat: np.ndarray,
+    faulted_fans: np.ndarray,
     horizon: int,
 ) -> np.ndarray:
     temperature = simulator.temp.copy()
@@ -111,8 +112,9 @@ def _rollout_model(
         predictions[step] = temperature
 
         desired_rpm = simulator.cfg.max_rpm * sequence[step] / 100.0
-        if simulator.fault_fan >= 0:
-            desired_rpm[simulator.fault_fan] = 0.0
+        # Only model faults already detected by the tachometer. Do not read
+        # simulator.fault_fan here: that would leak hidden fault state to MPC.
+        desired_rpm[np.asarray(faulted_fans, dtype=bool)] = 0.0
         next_rpm = rpm + alpha * (desired_rpm - rpm)
         previous_rpm, rpm = rpm, next_rpm
     return predictions
@@ -153,6 +155,7 @@ def _run_policy(
     power_history = []
     fallback_steps = 0
     no_safe_action_steps = 0
+    emergency_max_cooling_steps = 0
     fault_detected_at = None
 
     for step in range(steps):
@@ -162,12 +165,13 @@ def _run_policy(
             if failed_fan >= 0:
                 command[failed_fan] = 70.0
         elif policy == "mpc":
-            rollout = lambda sequence: _rollout_model(
+            rollout = lambda sequence, faulted_fans: _rollout_model(
                 sequence,
                 simulator=simulator,
                 scaler=scaler,
                 model=model,
                 heat=heat,
+                faulted_fans=faulted_fans,
                 horizon=horizon,
             )
             decision = controller.step(
@@ -189,6 +193,7 @@ def _run_policy(
                 fallback_steps += 1
             if decision.fan_command is None:
                 no_safe_action_steps += 1
+                emergency_max_cooling_steps += 1
                 command = np.full(3, 100.0)
                 if failed_fan >= 0:
                     command[failed_fan] = 0.0
@@ -216,6 +221,7 @@ def _run_policy(
         "mean_fan_power_proxy": float(np.mean(power_history)),
         "fallback_steps": int(fallback_steps),
         "no_safe_action_steps": int(no_safe_action_steps),
+        "emergency_max_cooling_steps": int(emergency_max_cooling_steps),
         "fault_detection_step": fault_detected_at,
         "simulation_temperature_limit_degC": float(temperature_limit),
     }
@@ -308,9 +314,10 @@ def run_closed_loop_evaluation(
         "per_run_results": all_results,
         "limitations": [
             "The predictor is trained and evaluated on the same synthetic simulator family.",
-            "Future workload is assumed known over the MPC horizon.",
+            "The current workload is held constant over the MPC horizon; within-horizon workload transitions are not forecast.",
             "The additive horizon uncertainty margin is a conservative heuristic, not a jointly calibrated trajectory confidence bound.",
             "The finite candidate set is not a globally optimal continuous MPC solution.",
+            "When MPC returns no safe action, this simulation harness applies maximum cooling on non-faulted fans; that emergency override is not independently proven safe.",
             "No physical hardware, real fan tachometer, or validated temperature limit is involved.",
         ],
     }
