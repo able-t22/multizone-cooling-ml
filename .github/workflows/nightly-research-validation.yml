@@ -1,0 +1,87 @@
+name: Nightly Research Validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/nightly-research-validation.yml"
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-thermal-research
+  cancel-in-progress: false
+
+jobs:
+  validate-and-experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out research integration branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/thermal-simulator-integration
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Compile source and tests
+        run: python -m compileall -q src tests
+
+      - name: Run complete pytest suite
+        run: python -m pytest -q
+
+      - name: Generate legacy-compatible training dataset
+        run: |
+          python src/generate_dataset.py --runs 20 --steps 600 --out data/raw/simulation_dataset.csv
+
+      - name: Prepare and train baseline model
+        run: |
+          python src/prepare_data.py --input data/raw/simulation_dataset.csv --out data/processed/clean_dataset.csv
+          python src/train_model.py --input data/processed/clean_dataset.csv --model-out models/thermal_ridge.joblib
+
+      - name: Evaluate baseline model
+        run: |
+          python src/evaluate_model.py
+          python src/evaluate_fault_conditions.py
+
+      - name: Generate reproducible scenario configuration
+        run: |
+          python -c "from src.experiment_config import ScenarioManager; manager = ScenarioManager(seed=42); manager.generate_default_scenarios(); manager.save('data/experiments/scenarios/scenarios.json')"
+
+      - name: Run all thermal scenarios
+        run: python src/run_scenario_experiments.py --duration 3000 --scenario all
+
+      - name: Run all fan excitation experiments
+        run: python src/run_excitation_experiments.py --duration 3000 --seed 42 --experiment all
+
+      - name: Build and preprocess versioned scenario dataset
+        run: |
+          python src/build_experiment_dataset.py --version 1.0.0
+          python src/prepare_experiment_data.py
+
+      - name: Upload complete research outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: thermal-research-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            data/raw/
+            data/processed/
+            data/experiments/
+            models/
+          if-no-files-found: warn
+          retention-days: 30
