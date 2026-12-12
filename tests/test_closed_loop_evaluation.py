@@ -27,14 +27,22 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         "normal", "fan_1_failed", "fan_2_failed", "fan_3_failed"
     }
     for scenario in saved["scenario_summary"].values():
-        assert set(scenario) == {"fixed", "mpc"}
+        assert set(scenario) == {"fixed", "mpc", "mpc_online_rls"}
         assert scenario["fixed"]["runs"] == 1
         assert scenario["mpc"]["runs"] == 1
+        assert scenario["mpc_online_rls"]["runs"] == 1
         assert "change_vs_fixed" in scenario["mpc"]
-    assert len(result["per_run_results"]) == 8
+        assert "change_vs_fixed" in scenario["mpc_online_rls"]
+        assert scenario["mpc_online_rls"]["mean_accepted_updates"] >= 0
+    assert len(result["per_run_results"]) == 12
+    split = saved["experiment"]["runwise_split"]
+    assert split["partitions_disjoint"] is True
+    assert not set(split["training_run_ids"]) & set(split["uncertainty_calibration_run_ids"])
+    assert not set(split["training_run_ids"]) & set(split["online_update_validation_run_ids"])
+    assert not set(split["uncertainty_calibration_run_ids"]) & set(split["online_update_validation_run_ids"])
     assert all(
         "emergency_max_cooling_steps" in row
-        for row in result["per_run_results"] if row["policy"] == "mpc"
+        for row in result["per_run_results"] if row["policy"] in ("mpc", "mpc_online_rls")
     )
     assert any(
         "held constant over the MPC horizon" in item
