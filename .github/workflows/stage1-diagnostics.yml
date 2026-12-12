@@ -48,12 +48,17 @@ jobs:
       - name: Run multi-lag fan ablation smoke study
         run: |
           python src/run_fan_lag_study.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/fan_lag_ci_smoke
+      - name: Run full three-seed fan-lag research study
+        run: |
+          python src/run_fan_lag_study.py --seeds 2026 2027 2028 --runs 50 --steps 500 --out data/experiments/fan_lag_full
       - name: Verify report outputs
         run: |
           test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_diagnostics.json
           test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_evaluation_report.md
           test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.json
           test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.md
+          test -s data/experiments/fan_lag_full/fan_lag_study.json
+          test -s data/experiments/fan_lag_full/fan_lag_study.md
       - name: Upload diagnostic smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,5 +67,6 @@ jobs:
           path: |
             data/experiments/stage1_ci_smoke/diagnostics/
             data/experiments/fan_lag_ci_smoke/
+            data/experiments/fan_lag_full/
           if-no-files-found: warn
           retention-days: 14
