@@ -1,6 +1,8 @@
 import pandas as pd
 
-from dashboard.telemetry import (\n    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,\n)
+from dashboard.telemetry import (
+    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,
+)
 
 
 def test_telemetry_series_columns_reports_numeric_series_and_malformed_fields():
