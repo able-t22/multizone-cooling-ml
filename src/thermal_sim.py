@@ -18,6 +18,28 @@ class SimConfig:
     rpm_time_constant: float = 4.0
     thermal_time_constant: float = 100.0
 
+    def __post_init__(self):
+        if self.n_zones != 3 or self.n_fans != 3:
+            raise ValueError("the current thermal plant supports exactly three zones and three fans")
+        if not np.isfinite(self.dt) or self.dt <= 0:
+            raise ValueError("dt must be finite and positive")
+        if (
+            not np.isfinite(self.ambient_min)
+            or not np.isfinite(self.ambient_max)
+            or self.ambient_min >= self.ambient_max
+        ):
+            raise ValueError("ambient bounds must be finite and ambient_min < ambient_max")
+        for name, value in (
+            ("max_rpm", self.max_rpm),
+            ("rpm_time_constant", self.rpm_time_constant),
+            ("thermal_time_constant", self.thermal_time_constant),
+        ):
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not np.isfinite(self.sensor_noise_std) or self.sensor_noise_std < 0:
+            raise ValueError("sensor_noise_std must be finite and non-negative")
+
+
 class ThermalSimulator:
     def __init__(self, seed=1, config=None):
         self.cfg = config or SimConfig()
