@@ -1,5 +1,7 @@
 import json
 import sys
+
+import numpy as np
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,12 +49,20 @@ def test_shifted_run_aligns_workload_to_next_temperature_transition():
         shift_fraction=0.5,
         fan_effect_scale=0.6,
     )
-    # The generated workload is piecewise constant, with a transition at 70.
-    # The prepared sample immediately before that boundary must carry the
-    # workload used by the transition at the boundary.
+    # Recreate the deterministic workload schedule used by the generator.
+    rng = np.random.default_rng(501 + 100)
+    pwm = rng.uniform(35, 65, size=3)
+    heat = rng.uniform(0.25, 0.8, size=3)
+    applied_workloads = []
+    for step in range(steps):
+        if step % 25 == 0:
+            pwm = np.clip(pwm + rng.uniform(-12, 12, size=3), 20, 95)
+        if step % 70 == 0:
+            heat = rng.uniform(0.2, 1.2, size=3)
+        applied_workloads.append(heat.copy())
+
     boundary_row = frame.loc[frame["timestamp"] == 69.0].iloc[0]
-    for column in WORKLOAD:
-        zone = int(column.rsplit("_", 1)[1])
-        assert boundary_row[column] == frame.loc[
-            frame["timestamp"] == 70.0, column
-        ].iloc[0]
+    np.testing.assert_array_equal(
+        boundary_row[WORKLOAD].to_numpy(dtype=float),
+        applied_workloads[70],
+    )
