@@ -119,3 +119,14 @@ and uses an additive residual-based uncertainty margin heuristic.
 
 The unit test exercises a small version of this pipeline. A full multi-seed run
 and analysis of whether MPC improves safety/energy trade-offs remains required.
+
+
+A report renderer is available for the closed-loop comparison:
+
+```bash
+python src/generate_control_report.py
+```
+
+It presents measured simulation outcomes and MPC-versus-fixed-policy deltas
+without asserting that MPC is safer unless the recorded violation metrics
+support that conclusion.
