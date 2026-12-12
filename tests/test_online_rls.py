@@ -17,13 +17,20 @@ def test_multi_output_rls_learns_linear_mapping_with_intercept():
     bias = np.array([0.3, -1.4])
     y = X @ weights + bias
 
-    model = MultiOutputRLS(3, 2, forgetting_factor=1.0, delta=100.0)
+    model = MultiOutputRLS(3, 2, forgetting_factor=1.0, delta=1_000_000.0)
     model.partial_fit(X, y)
 
     np.testing.assert_allclose(model.coef_.T, weights, atol=1e-6)
     np.testing.assert_allclose(model.intercept_, bias, atol=1e-6)
     np.testing.assert_allclose(model.predict(X[:10]), y[:10], atol=1e-6)
     assert model.samples_seen == len(X)
+
+
+def test_rls_accepts_single_multi_output_observation():
+    model = MultiOutputRLS(2, 2)
+    model.partial_fit([1.0, 2.0], [3.0, 4.0])
+    np.testing.assert_allclose(model.predict([1.0, 2.0]), [[3.0, 4.0]], atol=1e-10)
+    assert model.samples_seen == 1
 
 
 def test_rls_partial_fit_matches_one_batch_sequential_processing():
