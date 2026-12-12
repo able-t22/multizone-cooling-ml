@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from run_final_evaluation import _git_revision  # noqa: E402
+from run_final_evaluation import _flatten_numeric, _git_revision  # noqa: E402
 
 
 def test_git_revision_returns_checked_out_commit(monkeypatch):
@@ -27,3 +27,11 @@ def test_git_revision_uses_explicit_fallback_when_git_is_unavailable(monkeypatch
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert _git_revision() == "unavailable"
+
+
+def test_numeric_summary_flattener_excludes_experiment_metadata():
+    flattened = _flatten_numeric({
+        "experiment": {"seed": 2026, "runs_requested": 50},
+        "models": {"ridge": {"mae": 0.12}},
+    })
+    assert flattened == {"models.ridge.mae": 0.12}
