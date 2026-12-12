@@ -1,0 +1,33 @@
+name: Stage 11 transactional RLS integrity audit
+on:
+  push:
+    branches: [research/stage11-transactional-integrity-audit]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_transactional_integrity_audit.py"
+      - "tests/test_transactional_integrity_audit.py"
+      - ".github/workflows/stage11-transactional-integrity-audit.yml"
+      - "src/transactional_rls.py"
+      - "src/online_rls.py"
+jobs:
+  transactional-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_transactional_integrity_audit.py --seeds 2026 --out data/experiments/transactional_integrity_smoke
+      - run: python src/run_transactional_integrity_audit.py --seeds 2026 2027 2028 --out data/experiments/transactional_integrity_full
+      - run: test -s data/experiments/transactional_integrity_full/transactional_integrity_metrics.json
+      - run: test -s data/experiments/transactional_integrity_full/transactional_integrity_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage11-transactional-integrity-audit
+          path: data/experiments/transactional_integrity_full/
+          if-no-files-found: error
