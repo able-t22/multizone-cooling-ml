@@ -51,15 +51,35 @@ python src/train_model.py
 The script holds out entire runs for testing, reports per-zone MAE and RMSE, and
 saves `models/thermal_ridge.joblib`.
 
-## 6. Suggested next development stages
+## 6. Recursive multi-step forecast evaluation
+
+After training the Ridge model, evaluate how prediction error grows over longer
+horizons:
+
+```bash
+python src/evaluate_horizons.py --horizons 1 5 10 20 30
+```
+
+The evaluator uses the same run-wise holdout strategy and random seed as
+`train_model.py`. It recursively feeds predicted temperatures back into the
+model while using recorded future fan RPM, lagged RPM, workloads and ambient
+temperature as known inputs. This is a known-input forecast evaluation, not a
+closed-loop controller test. It writes:
+
+- `data/experiments/multi_step/horizon_metrics.json`
+- `data/experiments/multi_step/horizon_predictions.csv`
+
+Use `--max-starts-per-run` to limit forecast origins and reduce runtime on
+resource-constrained environments.
+
+## 7. Suggested next development stages
 
 1. Plot measured and predicted temperatures on held-out runs.
-2. Add multi-step recursive prediction and compare error growth over the horizon.
-3. Implement multi-output RLS, initialised from the offline fit.
-4. Estimate prediction uncertainty from held-out residuals and calibration data.
-5. Add candidate fan probes and upper-confidence temperature checks.
-6. Add selected N-1 fan-outage simulations and recovery feasibility checks.
-7. Implement MPC only after the predictor is stable and validated.
+2. Implement multi-output RLS, initialised from the offline fit.
+3. Estimate prediction uncertainty from held-out residuals and calibration data.
+4. Add candidate fan probes and upper-confidence temperature checks.
+5. Add selected N-1 fan-outage simulations and recovery feasibility checks.
+6. Implement MPC only after the predictor is stable and validated.
 
 ## Important modelling notes
 
