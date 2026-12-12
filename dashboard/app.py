@@ -9,7 +9,9 @@ import json
 import pandas as pd
 import streamlit as st
 
-from dashboard.telemetry import (\n    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,\n)
+from dashboard.telemetry import (
+    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,
+)
 
 from dashboard.metrics import (
     stage15_ablation_rows,
