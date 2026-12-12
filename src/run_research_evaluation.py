@@ -124,11 +124,12 @@ def _fit_predict(
 def _recursive_horizon_metrics(
     model_name: str,
     train: pd.DataFrame,
+    calibration: pd.DataFrame,
     test: pd.DataFrame,
     *,
     horizons: tuple[int, ...] = (1, 3, 5, 10),
 ) -> dict[str, Any]:
-    """Evaluate recursive temperature forecasts on held-out runs."""
+    """Evaluate recursive forecasts and calibrate each horizon on held-out runs."""
     x_train = train[FEATURES].to_numpy(dtype=float)
     y_train = train[TARGETS].to_numpy(dtype=float)
     scaler = StandardScaler().fit(x_train)
@@ -153,40 +154,67 @@ def _recursive_horizon_metrics(
 
     predictor = DeltaToTemperature()
     max_horizon = max(horizons)
-    actual_by_horizon: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
-    predicted_by_horizon: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
-    forecast_origins = 0
 
-    for _, run in test.groupby("run_id", sort=True):
-        run = run.sort_values("timestamp").reset_index(drop=True)
-        if len(run) <= max_horizon:
-            continue
-        x_run = run[FEATURES].to_numpy(dtype=float)
-        temperatures = run[TEMPERATURES].to_numpy(dtype=float)
-        stride = max(1, max_horizon // 2)
-        for start in range(0, len(run) - max_horizon, stride):
-            forecast = recursive_forecast(
-                predictor,
-                x_run[start],
-                x_run[start:start + max_horizon],
-                state_feature_indices=[0, 1, 2],
-            )
-            forecast_origins += 1
-            for horizon in horizons:
-                actual_by_horizon[horizon].append(temperatures[start + horizon])
-                predicted_by_horizon[horizon].append(forecast[horizon - 1])
+    def collect(frame: pd.DataFrame):
+        actual_by_horizon: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
+        predicted_by_horizon: dict[int, list[np.ndarray]] = {h: [] for h in horizons}
+        origins = 0
+        for _, run in frame.groupby("run_id", sort=True):
+            run = run.sort_values("timestamp").reset_index(drop=True)
+            if len(run) <= max_horizon:
+                continue
+            x_run = run[FEATURES].to_numpy(dtype=float)
+            temperatures = run[TEMPERATURES].to_numpy(dtype=float)
+            stride = max(1, max_horizon // 2)
+            for start in range(0, len(run) - max_horizon, stride):
+                forecast = recursive_forecast(
+                    predictor,
+                    x_run[start],
+                    x_run[start:start + max_horizon],
+                    state_feature_indices=[0, 1, 2],
+                )
+                origins += 1
+                for horizon in horizons:
+                    actual_by_horizon[horizon].append(temperatures[start + horizon])
+                    predicted_by_horizon[horizon].append(forecast[horizon - 1])
+        packed = {}
+        for horizon in horizons:
+            if actual_by_horizon[horizon]:
+                packed[horizon] = (
+                    np.vstack(actual_by_horizon[horizon]),
+                    np.vstack(predicted_by_horizon[horizon]),
+                )
+        return origins, packed
 
-    metrics: dict[str, Any] = {"forecast_origins": forecast_origins}
+    calibration_origins, calibration_data = collect(calibration)
+    test_origins, test_data = collect(test)
+    metrics: dict[str, Any] = {
+        "calibration_forecast_origins": calibration_origins,
+        "test_forecast_origins": test_origins,
+        "interval_nominal_coverage": 0.95,
+    }
     for horizon in horizons:
-        if not actual_by_horizon[horizon]:
+        if horizon not in calibration_data or horizon not in test_data:
             continue
-        actual = np.vstack(actual_by_horizon[horizon])
-        predicted = np.vstack(predicted_by_horizon[horizon])
-        metrics[str(horizon)] = {
+        cal_actual, cal_predicted = calibration_data[horizon]
+        actual, predicted = test_data[horizon]
+        horizon_metrics = {
             "mae_degC": float(mean_absolute_error(actual, predicted)),
             "rmse_degC": float(mean_squared_error(actual, predicted) ** 0.5),
             "samples": int(actual.shape[0]),
         }
+        calibrator = ResidualIntervalCalibrator(coverage=0.95)
+        calibrator.fit(cal_actual, cal_predicted)
+        lower, upper = calibrator.predict_interval(predicted)
+        interval = calibrator.evaluate_coverage(actual, lower, upper)
+        horizon_metrics["uncertainty"] = {
+            "empirical_coverage_mean": interval["mean_coverage"],
+            "empirical_coverage_per_zone": interval["coverage_per_output"].tolist(),
+            "mean_interval_width_degC": interval["mean_interval_width"],
+            "calibration_samples": calibrator.n_calibration_,
+            "note": "Horizon-specific marginal calibration on independent calibration runs; temporal dependence and distribution shift can invalidate nominal coverage.",
+        }
+        metrics[str(horizon)] = horizon_metrics
     return metrics
 
 def run_benchmark(
@@ -287,8 +315,8 @@ def run_benchmark(
         },
         "fault_condition_metrics_ridge_full": fault_metrics,
         "recursive_horizon_metrics": {
-            "ridge_full": _recursive_horizon_metrics("ridge", train, test),
-            "rls_full": _recursive_horizon_metrics("rls", train, test),
+            "ridge_full": _recursive_horizon_metrics("ridge", train, calibration, test),
+            "rls_full": _recursive_horizon_metrics("rls", train, calibration, test),
         },
         "fan_delay_identification": {
             "estimated_sample_delays": list(delay_result.delays),
