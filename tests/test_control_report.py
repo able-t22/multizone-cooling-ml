@@ -27,6 +27,19 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
                     "mean_fan_energy_proxy": 100.0,
                     "mean_fallback_steps": 0.0,
                 },
+                "mpc_online_rls": {
+                    "mean_maximum_temperature_degC": 39.5,
+                    "mean_temperature_violation_steps": 0.0,
+                    "mean_fan_energy_proxy": 88.0,
+                    "mean_fallback_steps": 1.0,
+                    "mean_accepted_updates": 12.0,
+                    "mean_rejected_updates": 3.0,
+                    "change_vs_fixed": {
+                        "maximum_temperature_degC": -2.5,
+                        "temperature_violation_steps": 0.0,
+                        "fan_energy_proxy": -12.0,
+                    },
+                },
                 "mpc": {
                     "mean_maximum_temperature_degC": 40.0,
                     "mean_temperature_violation_steps": 0.0,
@@ -44,7 +57,9 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
     }
     report = render_control_report(metrics)
     assert "normal" in report
-    assert "MPC change versus fixed policy" in report
+    assert "Controller change versus fixed policy" in report
+    assert "mpc_online_rls" in report
+    assert "12.00" in report
     assert "-2.000" in report
     assert "Synthetic simulator only." in report
 
