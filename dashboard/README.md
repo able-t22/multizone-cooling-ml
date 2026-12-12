@@ -43,10 +43,12 @@ closed-loop policy comparison, and final Stage 15 evaluation result structures
 emitted by the repository's experiment scripts. Unrecognized structures are
 reported rather than silently interpreted.
 
-For the Stage 15 final evaluation, the page shows model benchmark summaries,
-closed-loop policy metrics aggregated across seeds, and the recorded evidence
-limitations. Per-seed and raw metric details remain available in the uploaded
-JSON.
+For the Stage 15 final evaluation, the page plots Ridge/RLS MAE and RMSE,
+shows the fan-lag ablation, and provides a selectable closed-loop comparison
+graph for maximum temperature, temperature-violation steps, and fan-energy
+proxy across normal and single-fan-outage scenarios. Aggregate means and
+population standard deviations are shown alongside the graphs. Per-seed and
+raw metric details remain available in the uploaded JSON.
 
 ## Evidence boundary
 
