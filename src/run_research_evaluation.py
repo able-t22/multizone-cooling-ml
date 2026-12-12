@@ -1,0 +1,263 @@
+"""Reproducible run-wise benchmark and ablation suite for the cooling prototype.
+
+Example:
+  python src/run_research_evaluation.py --runs 50 --steps 500 --seed 2026
+
+All metrics are simulation-only. Splits are by independent run to avoid
+leakage between adjacent time samples. Calibration runs are kept separate
+from model fitting and final test runs.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.preprocessing import StandardScaler
+
+from fan_delays import identify_fan_delays
+from generate_dataset import generate_run
+from online_rls import MultiOutputRLS
+from uncertainty import ResidualIntervalCalibrator
+
+
+TEMPERATURES = [f"temperature_zone_{i}" for i in range(1, 4)]
+FAN_RPM = [f"fan_{i}_rpm" for i in range(1, 4)]
+FAN_LAG = [f"fan_{i}_rpm_lag1" for i in range(1, 4)]
+WORKLOAD = [f"workload_zone_{i}" for i in range(1, 4)]
+TARGETS = [f"target_delta_temperature_zone_{i}" for i in range(1, 4)]
+FEATURES = TEMPERATURES + FAN_RPM + FAN_LAG + WORKLOAD + ["ambient_temperature"]
+ABLATION_FEATURES = TEMPERATURES + FAN_RPM + WORKLOAD + ["ambient_temperature"]
+
+
+def build_experiment_frame(runs: int, steps: int, seed: int) -> pd.DataFrame:
+    if runs < 12:
+        raise ValueError("runs must be at least 12 for independent train/calibration/test splits")
+    if steps < 20:
+        raise ValueError("steps must be at least 20")
+    rows: list[dict[str, Any]] = []
+    for run_id in range(runs):
+        rows.extend(generate_run(run_id, seed=seed + run_id, steps=steps))
+    frame = pd.DataFrame(rows).sort_values(["run_id", "timestamp"]).reset_index(drop=True)
+    for column in TEMPERATURES:
+        frame[f"target_delta_{column}"] = (
+            frame.groupby("run_id")[column].shift(-1) - frame[column]
+        )
+    return frame.dropna(subset=FEATURES + TARGETS).reset_index(drop=True)
+
+
+def split_run_ids(run_ids: np.ndarray, seed: int) -> tuple[list[int], list[int], list[int]]:
+    shuffled = np.random.default_rng(seed).permutation(run_ids)
+    n_train = max(6, int(round(len(shuffled) * 0.6)))
+    n_calibration = max(2, int(round(len(shuffled) * 0.2)))
+    if n_train + n_calibration >= len(shuffled):
+        n_train = len(shuffled) - n_calibration - 1
+    if n_train < 6 or n_calibration < 2:
+        raise ValueError("not enough independent runs for requested split")
+    return (
+        sorted(int(v) for v in shuffled[:n_train]),
+        sorted(int(v) for v in shuffled[n_train:n_train + n_calibration]),
+        sorted(int(v) for v in shuffled[n_train + n_calibration:]),
+    )
+
+
+def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
+    per_zone = {}
+    for index, name in enumerate(TARGETS):
+        per_zone[name] = {
+            "mae_degC_per_step": float(mean_absolute_error(y_true[:, index], y_pred[:, index])),
+            "rmse_degC_per_step": float(mean_squared_error(y_true[:, index], y_pred[:, index]) ** 0.5),
+        }
+    return {
+        "mae_mean_degC_per_step": float(mean_absolute_error(y_true, y_pred)),
+        "rmse_mean_degC_per_step": float(mean_squared_error(y_true, y_pred) ** 0.5),
+        "per_zone": per_zone,
+    }
+
+
+def _fit_predict(
+    model_name: str,
+    feature_columns: list[str],
+    train: pd.DataFrame,
+    evaluation: pd.DataFrame,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    x_train = train[feature_columns].to_numpy(dtype=float)
+    y_train = train[TARGETS].to_numpy(dtype=float)
+    x_eval = evaluation[feature_columns].to_numpy(dtype=float)
+    scaler = StandardScaler().fit(x_train)
+    x_train_scaled = scaler.transform(x_train)
+    x_eval_scaled = scaler.transform(x_eval)
+
+    if model_name == "ridge":
+        model = Ridge(alpha=1.0)
+        model.fit(x_train_scaled, y_train)
+        predictions = model.predict(x_eval_scaled)
+    elif model_name == "rls":
+        model = MultiOutputRLS(
+            x_train_scaled.shape[1], len(TARGETS),
+            forgetting_factor=0.999, delta=1000.0,
+        )
+        model.fit(x_train_scaled, y_train)
+        predictions = model.predict(x_eval_scaled)
+    else:
+        raise ValueError(f"unknown model: {model_name}")
+    return predictions, {
+        "model": model_name,
+        "feature_count": len(feature_columns),
+        "training_samples": int(len(train)),
+        "evaluation_samples": int(len(evaluation)),
+    }
+
+
+def run_benchmark(
+    *,
+    runs: int = 50,
+    steps: int = 500,
+    seed: int = 2026,
+    output_dir: str | Path = "data/experiments/research_evaluation",
+) -> dict[str, Any]:
+    frame = build_experiment_frame(runs, steps, seed)
+    train_ids, calibration_ids, test_ids = split_run_ids(
+        frame["run_id"].unique(), seed + 17
+    )
+    train = frame[frame.run_id.isin(train_ids)]
+    calibration = frame[frame.run_id.isin(calibration_ids)]
+    test = frame[frame.run_id.isin(test_ids)]
+
+    y_cal = calibration[TARGETS].to_numpy(dtype=float)
+    y_test = test[TARGETS].to_numpy(dtype=float)
+    experiments: dict[str, Any] = {}
+    predictions_by_name: dict[str, np.ndarray] = {}
+
+    configurations = {
+        "ridge_full": ("ridge", FEATURES),
+        "ridge_without_fan_lags": ("ridge", ABLATION_FEATURES),
+        "rls_full": ("rls", FEATURES),
+        "rls_without_fan_lags": ("rls", ABLATION_FEATURES),
+    }
+    for name, (model_name, feature_columns) in configurations.items():
+        calibration_prediction, fit_info = _fit_predict(
+            model_name, feature_columns, train, calibration
+        )
+        test_prediction, _ = _fit_predict(
+            model_name, feature_columns, train, test
+        )
+        predictions_by_name[name] = test_prediction
+        result = _metrics(y_test, test_prediction)
+        result["fit"] = fit_info
+        if name == "ridge_full":
+            calibrator = ResidualIntervalCalibrator(coverage=0.95)
+            calibrator.fit(y_cal, calibration_prediction)
+            lower, upper = calibrator.predict_interval(test_prediction)
+            interval = calibrator.evaluate_coverage(y_test, lower, upper)
+            result["uncertainty"] = {
+                "nominal_coverage": 0.95,
+                "empirical_coverage_mean": interval["mean_coverage"],
+                "empirical_coverage_per_zone": interval["coverage_per_output"].tolist(),
+                "mean_interval_width_degC_per_step": interval["mean_interval_width"],
+                "calibration_samples": calibrator.n_calibration_,
+                "note": "Marginal split-conformal calibration; exchangeability may not hold under temporal or scenario shift.",
+            }
+        experiments[name] = result
+
+    # Estimate fan-specific command-to-temperature response delays on training runs.
+    delay_frame = train.sort_values(["run_id", "timestamp"])
+    delay_inputs = delay_frame[FAN_RPM].to_numpy(dtype=float)
+    delay_response = delay_frame[TARGETS].to_numpy(dtype=float)
+    delay_result = identify_fan_delays(
+        delay_inputs, delay_response, max_delay=min(8, max(1, steps // 10))
+    )
+
+    # Evaluate faulted and non-faulted subsets separately for the selected Ridge baseline.
+    test_fault = test["fault_status"].to_numpy() > 0
+    ridge_prediction = predictions_by_name["ridge_full"]
+    fault_metrics = {}
+    for label, mask in (("faulted", test_fault), ("non_faulted", ~test_fault)):
+        if np.any(mask):
+            fault_metrics[label] = _metrics(y_test[mask], ridge_prediction[mask])
+            fault_metrics[label]["samples"] = int(mask.sum())
+
+    result: dict[str, Any] = {
+        "experiment": {
+            "name": "multi_zone_cooling_runwise_benchmark",
+            "seed": int(seed),
+            "runs_requested": int(runs),
+            "steps_per_run": int(steps),
+            "rows_after_target_alignment": int(len(frame)),
+            "split_method": "independent run IDs; no row-wise random split",
+            "train_run_ids": train_ids,
+            "calibration_run_ids": calibration_ids,
+            "test_run_ids": test_ids,
+            "simulator_only": True,
+            "code_revision": os.environ.get("GITHUB_SHA", "not_recorded"),
+        },
+        "models": experiments,
+        "ablations": {
+            "fan_lag_features": {
+                "ridge_mae_change_without_lags": (
+                    experiments["ridge_without_fan_lags"]["mae_mean_degC_per_step"]
+                    - experiments["ridge_full"]["mae_mean_degC_per_step"]
+                ),
+                "rls_mae_change_without_lags": (
+                    experiments["rls_without_fan_lags"]["mae_mean_degC_per_step"]
+                    - experiments["rls_full"]["mae_mean_degC_per_step"]
+                ),
+                "interpretation": "Positive change means removing fan lag features worsened MAE.",
+            }
+        },
+        "fault_condition_metrics_ridge_full": fault_metrics,
+        "fan_delay_identification": {
+            "estimated_sample_delays": list(delay_result.delays),
+            "residual_sum_squares": delay_result.residual_sum_squares,
+            "zero_delay_baseline_residual_sum_squares": delay_result.baseline_residual_sum_squares,
+            "interpretation": "Exploratory linear coordinate-search estimate; not a physical actuator delay measurement.",
+        },
+        "limitations": [
+            "All results are generated by the synthetic simulator, not physical hardware.",
+            "The benchmark is one-step prediction; recursive multi-step horizon performance requires a separate horizon-wise study.",
+            "The fan-delay estimate is exploratory and may be confounded by correlated fan commands, workload and thermal inertia.",
+            "Conformal coverage is marginal and relies on calibration/test exchangeability.",
+            "MPC and safety utilities are unit-tested but not yet benchmarked in closed-loop multi-seed scenarios.",
+        ],
+    }
+
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    json_path = destination / "benchmark_metrics.json"
+    csv_path = destination / "benchmark_dataset.csv"
+    frame.to_csv(csv_path, index=False)
+    json_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    result["artifacts"] = {
+        "metrics_json": str(json_path),
+        "dataset_csv": str(csv_path),
+    }
+    # Rewrite once so artifact paths are included in the manifest.
+    json_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps({
+        "metrics_json": str(json_path),
+        "dataset_csv": str(csv_path),
+        "ridge_full_mae": experiments["ridge_full"]["mae_mean_degC_per_step"],
+        "rls_full_mae": experiments["rls_full"]["mae_mean_degC_per_step"],
+        "test_runs": test_ids,
+    }, indent=2))
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=50)
+    parser.add_argument("--steps", type=int, default=500)
+    parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--out", default="data/experiments/research_evaluation")
+    args = parser.parse_args()
+    run_benchmark(runs=args.runs, steps=args.steps, seed=args.seed, output_dir=args.out)
+
+
+if __name__ == "__main__":
+    main()
