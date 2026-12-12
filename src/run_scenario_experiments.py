@@ -8,8 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.experiment_config import ScenarioManager
-from src.thermal_sim_advanced import ThermalSimulator
+try:
+    from src.experiment_config import ScenarioManager
+    from src.thermal_sim_advanced import ThermalSimulator
+except ModuleNotFoundError:  # Support direct execution as a script.
+    from experiment_config import ScenarioManager
+    from thermal_sim_advanced import ThermalSimulator
 
 
 OUTPUT_DIR = Path("data/experiments/scenarios")
