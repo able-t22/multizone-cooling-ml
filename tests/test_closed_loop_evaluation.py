@@ -30,4 +30,5 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         assert set(scenario) == {"fixed", "mpc"}
         assert scenario["fixed"]["runs"] == 1
         assert scenario["mpc"]["runs"] == 1
+        assert "change_vs_fixed" in scenario["mpc"]
     assert len(result["per_run_results"]) == 8
