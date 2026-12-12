@@ -285,6 +285,10 @@ def run_probe_safety_evaluation(
             "mean_rejected_candidate_count": float(np.mean([r["rejected_candidate_count"] for r in subset])),
             "mean_no_safe_candidate_steps": float(np.mean([r["no_safe_candidate_steps"] for r in subset])),
             "mean_unsafe_accepted_probes": float(np.mean([r["unsafe_accepted_probes"] for r in subset])),
+            "unsafe_accepted_probe_rate": float(
+                sum(r["unsafe_accepted_probes"] for r in subset)
+                / max(1, sum(r["selected_probes"] for r in subset))
+            ),
             "mean_temperature_violation_steps": float(np.mean([r["temperature_violation_steps"] for r in subset])),
             "mean_maximum_temperature_degC": float(np.mean([r["maximum_temperature_degC"] for r in subset])),
             "mean_fan_energy_proxy": float(np.mean([r["fan_energy_proxy"] for r in subset])),
