@@ -60,3 +60,22 @@ def test_validator_exception_does_not_mutate_live_estimator():
 def test_non_callable_validator_is_rejected():
     with pytest.raises(TypeError):
         TransactionalRLS(make_estimator()).update([[1.0, 2.0]], [[3.0]], validator=None)
+
+
+
+def test_numerically_failed_candidate_is_rejected_without_live_mutation():
+    model = make_estimator()
+    before = model.get_state()
+    result = TransactionalRLS(model).update(
+        [[1e308, 1e308]], [[1.0]], validator=lambda _: True
+    )
+
+    assert not result.accepted
+    assert result.reason == "candidate_update_failed"
+    assert model.samples_seen == before.samples_seen
+    np.testing.assert_array_equal(
+        model.get_state().coefficients, before.coefficients
+    )
+    np.testing.assert_array_equal(
+        model.get_state().covariance, before.covariance
+    )
