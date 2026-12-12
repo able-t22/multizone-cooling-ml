@@ -208,25 +208,21 @@ startup test covers application launch.
 ## Final acceptance and validation record
 
 The simulation-first software scope defined in this roadmap has completed its
-implementation, documentation and automated validation. The latest pull-request
-validation ran against PR head `a8937b8ef7ad63caf62bd07fd42df1dfc6307b0e`:
+implementation, documentation and automated validation. The Stage 1 and
+Stage 15 GitHub Actions workflows validate the final branch through source and
+dashboard compilation, dashboard dependency checks, the complete pytest suite,
+a final-evaluation smoke run, the full five-seed evaluation, output verification
+and artifact upload.
 
-- Stage 1 Diagnostics Validation: run `48994529048` — **success**.
-- Stage 15 Final Evaluation and Ablations: run `48994529054` — **success**.
-- Stage 15 passed source/dashboard compilation, dashboard dependency checks,
-  the complete pytest suite, the smoke evaluation, the full five-seed evaluation,
-  output verification and artifact upload.
-
-The uploaded Stage 15 artifact was independently audited (artifact
-`16625845009`, 28 files, approximately 14 MB). It contains the aggregate
-metrics JSON, Markdown report, experiment manifest, and per-seed benchmark
-datasets, metrics, closed-loop metrics and diagnostic plots for seeds 2026–2030.
-Each seed contains 24,950 benchmark data rows; all ten PNG diagnostic plots
-were verified as readable images. Aggregate summaries report five observations
-per metric and do not include experiment metadata as performance metrics.
-The metrics, manifest and report consistently record the checked-out workflow
-revision `253d8ef635bd40b699539dd9ef300454752ca832` (the GitHub pull-request
-merge ref used by that workflow).
+The final-evaluation artifact was independently audited. It contains 28 files:
+the aggregate metrics JSON, Markdown report, experiment manifest, and per-seed
+benchmark datasets, metrics, closed-loop metrics and diagnostic plots for seeds
+2026–2030. Each seed contains 24,950 benchmark data rows. All ten PNG diagnostic
+plots were verified as readable images. Aggregate summaries report five
+observations per metric and exclude experiment metadata from performance
+summaries. The checked-out Git revision is recorded consistently in the
+generated metrics JSON, manifest and report; the manifest is the authoritative
+provenance record for each generated artifact.
 
 The README provides setup, evaluation and dashboard instructions, and
 `docs/demo_guide.md` provides the demonstration sequence and research handoff
