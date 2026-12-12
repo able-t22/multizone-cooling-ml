@@ -158,6 +158,9 @@ class GuardedOnlineThermalModel:
             "validation_mae_baseline": self.baseline_mae,
             "validation_mae_final": final_mae,
             "rolling_residual_samples": len(self._absolute_residuals),
+            "adaptive_uncertainty_active": (
+                len(self._absolute_residuals) >= self.minimum_residual_samples
+            ),
             "rolling_residual_window": self.residual_window,
             "minimum_residual_samples_for_adaptive_uncertainty": self.minimum_residual_samples,
             "adaptive_uncertainty_coverage_parameter": self.uncertainty_coverage,
