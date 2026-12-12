@@ -69,3 +69,17 @@ def test_failed_fan_spins_down():
     assert row["fan_2_rpm"] < row["fan_3_rpm"]
     assert row["fault_status"] == 1
     assert row["failed_fan"] == 1
+
+
+
+def test_measure_temperatures_is_reproducible_and_does_not_mutate_plant_state():
+    first = ThermalSimulator(seed=321)
+    second = ThermalSimulator(seed=321)
+    state_before = first.temp.copy()
+
+    measured_first = first.measure_temperatures()
+    measured_second = second.measure_temperatures()
+
+    np.testing.assert_array_equal(measured_first, measured_second)
+    np.testing.assert_array_equal(first.temp, state_before)
+    assert measured_first.shape == (first.cfg.n_zones,)
