@@ -6,15 +6,24 @@ import numpy as np
 from run_research_evaluation import run_benchmark as run_model_benchmark
 from run_closed_loop_evaluation import run_closed_loop_evaluation as run_closed_loop
 
-def _numeric_summary(rows):
-    keys = sorted({k for row in rows for k,v in row.items() if isinstance(v,(int,float)) and not isinstance(v,bool)})
-    out = {}
-    for key in keys:
-        vals = [float(r[key]) for r in rows if isinstance(r.get(key),(int,float)) and not isinstance(r.get(key),bool) and np.isfinite(r[key])]
-        if vals:
-            out[key] = {"mean": float(np.mean(vals)), "population_std": float(np.std(vals)), "min": float(np.min(vals)), "max": float(np.max(vals)), "n": len(vals)}
-    return out
+def _flatten_numeric(value, prefix=""):
+    flattened = {}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            name = f"{prefix}.{key}" if prefix else str(key)
+            flattened.update(_flatten_numeric(child, name))
+    elif isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value):
+        flattened[prefix] = float(value)
+    return flattened
 
+def _numeric_summary(rows):
+    flattened = [_flatten_numeric(row) for row in rows]
+    keys = sorted({key for row in flattened for key in row})
+    summary = {}
+    for key in keys:
+        values = [row[key] for row in flattened if key in row]
+        summary[key] = {"mean": float(np.mean(values)), "population_std": float(np.std(values)), "min": float(np.min(values)), "max": float(np.max(values)), "n": len(values)}
+    return summary
 def run_final_evaluation(seeds=None, runs=50, steps=500, closed_loop_steps=150, out="data/experiments/stage15_final"):
     seeds = [2026,2027,2028,2029,2030] if seeds is None else list(seeds)
     if len(seeds) < 2 or len(set(seeds)) != len(seeds): raise ValueError("at least two unique seeds are required")
