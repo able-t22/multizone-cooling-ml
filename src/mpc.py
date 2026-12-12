@@ -89,5 +89,5 @@ def select_mpc_sequence(
 
     fallback_safe, fallback_prediction, fallback_cost = assess(fallback)
     if fallback_safe:
-        return MPCResult(fallback.copy(), fallback_prediction, fallback_cost, False, True)
+        return MPCResult(fallback.copy(), fallback_prediction, fallback_cost, True, True)
     return MPCResult(None, None, None, False, True)
