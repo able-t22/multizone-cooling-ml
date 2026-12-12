@@ -20,6 +20,7 @@ def test_probe_report_renders_scenario_metrics_and_limitations():
             "horizon": 4,
             "temperature_limit_degC": 45.0,
             "engineering_margin_degC": 1.0,
+            "simulator_config": {"sensor_noise_std": 0.12},
         },
         "scenario_summary": {
             "normal": {
@@ -39,6 +40,7 @@ def test_probe_report_renders_scenario_metrics_and_limitations():
     assert "normal" in report
     assert "Unsafe accepted probes" in report
     assert "Synthetic simulator only." in report
+    assert "Sensor-noise standard deviation: 0.12 °C" in report
 
 
 def test_probe_report_rejects_unrecognized_metrics():
