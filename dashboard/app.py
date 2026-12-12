@@ -240,6 +240,26 @@ with research_tab:
                 })
             st.dataframe(pd.DataFrame(model_rows), use_container_width=True)
             st.json(metrics.get("seed_results", []))
+        elif "model_benchmark_numeric_summary" in metrics and "closed_loop_numeric_summary" in metrics:
+            st.markdown("### Final multi-seed evaluation")
+            config = metrics.get("experiment", {})
+            st.caption(
+                f"Simulation-only · seeds={config.get('seeds', [])} · "
+                f"model runs/seed={config.get('runs_per_seed', 'n/a')} · "
+                f"steps/run={config.get('steps_per_run', 'n/a')}"
+            )
+            st.subheader("Model benchmark across seeds")
+            model_summary = pd.DataFrame.from_dict(
+                metrics["model_benchmark_numeric_summary"], orient="index"
+            ).reset_index(names="metric")
+            st.dataframe(model_summary, use_container_width=True)
+            st.subheader("Closed-loop policy outcomes across seeds")
+            control_summary = pd.DataFrame.from_dict(
+                metrics["closed_loop_numeric_summary"], orient="index"
+            ).reset_index(names="metric")
+            st.dataframe(control_summary, use_container_width=True)
+            st.subheader("Evidence limitations")
+            st.write(metrics.get("limitations", []))
         else:
             st.error("Unrecognized metrics JSON structure.")
         with st.expander("Raw metrics JSON"):
