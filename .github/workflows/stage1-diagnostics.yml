@@ -5,6 +5,8 @@ on:
     branches: ["development/15-stage-roadmap"]
     paths:
       - "src/analyze_stage1.py"
+      - "src/run_fan_lag_study.py"
+      - "tests/test_fan_lag_study.py"
       - "dashboard/app.py"
       - "reports/stage1_evaluation_report.md"
       - "tests/test_analyze_stage1.py"
@@ -43,15 +45,22 @@ jobs:
           python src/analyze_stage1.py \
             --input data/experiments/stage1_ci_smoke \
             --out data/experiments/stage1_ci_smoke/diagnostics
+      - name: Run multi-lag fan ablation smoke study
+        run: |
+          python src/run_fan_lag_study.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/fan_lag_ci_smoke
       - name: Verify report outputs
         run: |
           test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_diagnostics.json
           test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_evaluation_report.md
+          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.json
+          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.md
       - name: Upload diagnostic smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: stage1-diagnostics-smoke-${{ github.run_id }}
-          path: data/experiments/stage1_ci_smoke/diagnostics/
+          path: |
+            data/experiments/stage1_ci_smoke/diagnostics/
+            data/experiments/fan_lag_ci_smoke/
           if-no-files-found: warn
           retention-days: 14
