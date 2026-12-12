@@ -1,19 +1,18 @@
 # Stage 15 final evaluation — interpretation
 
-**Experiment code revision recorded in metrics:** `913d6e0533656fa7a52145d1e8629300b3ed125d`  
-**Validation commit:** `cd772d37d2e93d21ec75e2c5ce8d6645e9153b04`  
+**Source commit checked out by the recorded Stage 15 run:** `cd772d37d2e93d21ec75e2c5ce8d6645e9153b04`  
 **Successful Stage 15 Actions run:** `48991905577`  
 **Evidence type:** synthetic simulation only  
 **Evaluation:** five independent seeds (2026–2030), 50 training runs × 500 steps per seed, and 150 closed-loop steps per policy/scenario/seed.
 
 ## Reproducibility and outputs
 
-The successful GitHub Actions run `48991905577` on validation commit `cd772d3` generated and verified the final artifact. The artifact manifest records five seeds (2026–2030), 50 runs × 500 steps per seed, and 150 closed-loop steps per seed. The recorded experiment code revision is `913d6e0`. The complete test suite, dashboard dependency check, final-evaluation smoke test, full multi-seed evaluation, output verification and artifact upload all passed.
+The successful GitHub Actions run `48991905577` checked out commit `cd772d3` and generated and verified the five-seed artifact. The archived artifact from that run records five seeds (2026–2030), 50 runs × 500 steps per seed, and 150 closed-loop steps per seed. Its original JSON manifest did not itself embed the Git revision; the workflow run metadata identifies the checked-out commit. The final-evaluation runner has since been improved to write `git_revision` into both the metrics JSON and experiment manifest, and into the generated report. A fresh successful Stage 15 run on the updated code is required to archive that enhanced provenance field. The recorded run passed the complete test suite, dashboard dependency check, final-evaluation smoke test, full multi-seed evaluation, output verification and artifact upload.
 
 The run generated and verified:
 - `final_evaluation_metrics.json` — per-seed and aggregate model/controller metrics.
 - `final_evaluation_report.md` — generated report.
-- `experiment_manifest.json` — command, seeds, configuration, code revision and per-seed output paths.
+- `experiment_manifest.json` — command, seeds, configuration, per-seed output paths and (in the updated runner) exact Git revision.
 - Per-seed benchmark datasets, closed-loop metrics and prediction diagnostic plots (parity and residual distributions).
 
 The final artifact contains all five seeds. Each model benchmark uses run-wise train/calibration/test partitions. The closed-loop experiment compares fixed fan control, frozen-model MPC, and MPC with transactional online RLS across normal operation and each single-fan outage.
@@ -80,4 +79,4 @@ The synthetic temperature limit was 45 °C. Across the five seeds, the mean maxi
 
 The simulation-first software pipeline now has reproducible five-seed model and closed-loop evidence, machine-readable outputs, per-seed diagnostics and a documented interpretation. The results show a clear simulated energy/temperature trade-off for MPC, near-equal Ridge/RLS prediction accuracy, and little evidence that the current fan-lag features improve one-step prediction.
 
-For the stated project scope, the remaining work is to polish the dashboard's visual analytics, perform a final end-to-end integration and reproducibility review, and ensure the graphs and reports expose the trade-offs and limitations clearly. Hardware integration is not part of this scope.
+For the stated project scope, the dashboard now exposes across-seed variability alongside means, the README and demonstration guide describe how to reproduce and present the work, and the final-evaluation runner records the exact Git revision in its outputs. The latest changes still require a fresh successful CI run and artifact audit before the research handoff can be considered validated. Hardware integration is not part of this scope.
