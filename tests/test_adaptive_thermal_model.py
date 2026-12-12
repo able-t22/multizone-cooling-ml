@@ -54,3 +54,40 @@ def test_guarded_online_model_accepts_consistent_observation_and_reports_counts(
     assert summary["accepted_updates"] == 1
     assert summary["rejected_updates"] == 0
     assert summary["guard_is_thermal_safety_proof"] is False
+
+
+
+def test_rolling_uncertainty_uses_only_causal_pre_update_residuals():
+    x, y, scaler, estimator = _model()
+    adapter = GuardedOnlineThermalModel(
+        estimator,
+        scaler,
+        scaler.transform(x[:20]),
+        y[:20],
+        max_relative_degradation=1000.0,
+        absolute_tolerance=1e6,
+        residual_window=10,
+        uncertainty_coverage=0.5,
+        minimum_residual_samples=6,
+    )
+    fallback = np.array([0.3, 0.4])
+    residuals = []
+
+    for index in range(6):
+        raw = np.array([-1.0 + 0.2 * index])
+        scaled = scaler.transform(raw.reshape(1, -1))
+        prediction_before_update = adapter.predict(scaled)[0]
+        target = prediction_before_update + np.array([index + 1.0, 2.0 * (index + 1.0)])
+        residuals.append(np.abs(target - prediction_before_update))
+        result = adapter.observe(raw, target)
+        assert result.accepted
+        if index < 5:
+            np.testing.assert_array_equal(
+                adapter.uncertainty_quantiles(fallback), fallback
+            )
+
+    expected = np.sort(np.vstack(residuals), axis=0)[3]
+    np.testing.assert_array_equal(
+        adapter.uncertainty_quantiles(fallback), expected
+    )
+    assert adapter.summary()["rolling_residual_samples"] == 6
