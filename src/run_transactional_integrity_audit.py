@@ -122,7 +122,7 @@ def run_integrity_audit(*, seeds=None, output_dir="data/experiments/transactiona
     }
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "transactional_integrity_metrics.json").write_text(json.dumps(report, indent=2) + "\\n")
+    (out / "transactional_integrity_metrics.json").write_text(json.dumps(report, indent=2) + "\n")
     lines = [
         "# Transactional RLS integrity audit", "",
         "| Case | Trials | Accepted | State unchanged | Invariants pass |",
@@ -132,7 +132,7 @@ def run_integrity_audit(*, seeds=None, output_dir="data/experiments/transactiona
         lines.append(f'| {item["case"]} | {item["trials"]} | {item["accepted"]} | {item["state_unchanged_trials"]} | {item["all_invariants_pass"]} |')
     lines += ["", f'**Overall invariants pass:** {report["all_invariants_pass"]}', "", "## Limitations"]
     lines += ["- " + item for item in report["limitations"]]
-    (out / "transactional_integrity_report.md").write_text("\\n".join(lines) + "\\n")
+    (out / "transactional_integrity_report.md").write_text("\n".join(lines) + "\n")
     return report
 
 
