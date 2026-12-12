@@ -30,16 +30,21 @@ def render_probe_report(metrics: dict[str, Any]) -> str:
         "",
         "## Results by scenario",
         "",
-        "| Scenario | Selected probes | Rejected candidates | Faulted probes skipped | Unsafe accepted probes | Unsafe accepted rate | Violation steps | Max temperature (°C) | Fan-energy proxy |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Scenario | Selected probes | Rejected candidates | Faulted probes skipped | Unsafe accepted probes | Unsafe accepted rate | Fault detection step | Violation steps | Max temperature (°C) | Fan-energy proxy |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for scenario, values in scenarios.items():
+        detection_step = values.get("mean_fault_detection_step")
+        detection_label = (
+            "n/a" if detection_step is None else f"{detection_step:.2f}"
+        )
         lines.append(
             f"| {scenario} | {values['mean_selected_probes']:.2f} | "
             f"{values['mean_rejected_candidate_count']:.2f} | "
             f"{values['mean_faulted_probe_candidates_skipped']:.2f} | "
             f"{values['mean_unsafe_accepted_probes']:.2f} | "
             f"{values['unsafe_accepted_probe_rate']:.3f} | "
+            f"{detection_label} | "
             f"{values['mean_temperature_violation_steps']:.2f} | "
             f"{values['mean_maximum_temperature_degC']:.3f} | "
             f"{values['mean_fan_energy_proxy']:.3f} |"
