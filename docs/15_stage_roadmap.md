@@ -86,3 +86,20 @@ These are baseline reproducibility tools. Stage 15 still requires a broader
 multi-seed study, uncertainty and horizon-wise calibration analysis, controller
 closed-loop evaluation, plots, comparison against all relevant ablations, and
 a final interpretation of failures and limitations.
+
+
+The benchmark now also records recursive temperature-prediction errors at
+1-, 3-, 5- and 10-step horizons for both Ridge and RLS. Future fan RPM,
+workload and ambient inputs are taken from the held-out recorded run while
+predicted temperatures are fed back recursively; this is a conditional
+forecast evaluation, not autonomous closed-loop control. Diagnostic parity
+and residual-distribution plots are saved with each benchmark run.
+
+Generate a Markdown report from the saved metrics with:
+
+```bash
+python src/generate_research_report.py
+```
+
+The report generator formats recorded results only; it does not invent missing
+metrics or turn simulation findings into hardware claims.
