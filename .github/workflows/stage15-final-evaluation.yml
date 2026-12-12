@@ -4,6 +4,13 @@ on:
     branches: [research/stage15-final-evaluation]
   pull_request:
     branches: [development/15-stage-roadmap]
+
+# Push and pull-request events for the same branch should not run duplicate
+# expensive multi-seed evaluations concurrently.
+concurrency:
+  group: stage15-final-evaluation-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   final-evaluation:
     runs-on: ubuntu-latest
