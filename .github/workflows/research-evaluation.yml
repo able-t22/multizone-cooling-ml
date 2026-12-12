@@ -37,6 +37,10 @@ on:
   schedule:
     - cron: "0 2 * * *"
 
+concurrency:
+  group: research-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
