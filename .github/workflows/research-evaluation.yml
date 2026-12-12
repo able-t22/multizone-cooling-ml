@@ -1,6 +1,17 @@
 name: Scheduled Research Evaluation
 
 on:
+  push:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - ".github/workflows/research-evaluation.yml"
+      - "src/run_research_evaluation.py"
+      - "src/run_seed_sweep.py"
+      - "src/run_closed_loop_evaluation.py"
+      - "src/generate_research_report.py"
+      - "src/generate_control_report.py"
+      - "src/thermal_sim.py"
+      - "src/generate_dataset.py"
   workflow_dispatch:
     inputs:
       runs:
