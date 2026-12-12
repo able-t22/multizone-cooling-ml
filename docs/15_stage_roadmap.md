@@ -1,9 +1,6 @@
 # Multi-Zone Cooling ML — 15-stage roadmap
 
-This roadmap is the acceptance plan for the research prototype. A stage is complete
-only when its implementation, tests, reproducible evidence, and limitations are
-documented. Synthetic simulation results must never be described as hardware
-validation.
+This roadmap is the acceptance plan for a simulation- and graph-focused research prototype. A stage is complete only when its implementation, tests, reproducible evidence, and limitations are documented. Synthetic simulation results must never be described as hardware validation. Real-hardware integration, hardware-in-the-loop testing and sensor/actuator commissioning are explicitly out of scope for the current project goal.
 
 | Stage | Workstream | Minimum completion evidence |
 |---:|---|---|
@@ -20,7 +17,7 @@ validation.
 | 11 | Transactional RLS | Candidate update, validation, commit/rollback and state-integrity tests |
 | 12 | Model Predictive Control | Constrained optimization, fallback controller and feasibility tests |
 | 13 | System integration | End-to-end simulator → estimator → safety gate → controller loop |
-| 14 | Interactive dashboard | Live telemetry, predictions, uncertainty, faults and controller decisions |
+| 14 | Interactive simulation/research dashboard | Upload and replay simulator CSVs; inspect temperatures, predictions, fan telemetry, faults, controller decisions, benchmark metrics and final multi-seed comparisons with graphs |
 | 15 | Final evaluation/ablations | Reproducible comparisons, ablations, limitations and final report |
 
 ## Research and safety rules
@@ -65,9 +62,7 @@ roadmap stage; the experiment evidence in the acceptance table is still required
 - `src/adaptive_thermal_model.py`: online thermal predictor that accepts RLS updates only when a separate run-wise validation set passes its fixed error-degradation gate.
 - `src/mpc.py`: finite-candidate constrained MPC with a separately checked fallback.
 - `src/control_loop.py`: tachometer fault isolation combined with the MPC selector.
-- `dashboard/app.py`: Streamlit CSV telemetry-replay and research-results dashboard,
-  including closed-loop policy comparisons and online-adaptation metrics; it is not a
-  live hardware telemetry adapter. Install optional UI dependencies from `requirements-dashboard.txt`.
+- `dashboard/app.py`: Streamlit simulation/research dashboard for CSV telemetry replay and JSON result inspection, including closed-loop policy comparisons, online-adaptation metrics, final multi-seed summaries and plots. It is intentionally not a live hardware telemetry adapter. Install optional UI dependencies from `requirements-dashboard.txt`.
 
 Before claiming stage completion, connect these utilities to the project's actual
 versioned experiment pipeline, run reproducible multi-seed evaluations and ablations,
@@ -175,8 +170,7 @@ uncertainty margin is updated using a rolling window of causal one-step RLS
 residuals. This is not a calibrated multi-step trajectory confidence bound.
 The fixed validation gate is repeatedly reused and may itself be overfit. None of these mechanisms constitutes hardware safety evidence.
 
-The unit test exercises a small version of this pipeline. A full multi-seed run
-and analysis of whether MPC improves safety/energy trade-offs remains required.
+The Stage 15 five-seed evaluation now exercises this pipeline across normal operation and each single-fan outage. See `reports/stage15_final_evaluation_interpretation.md` for the recorded simulation results and trade-off interpretation.
 
 
 A report renderer is available for the closed-loop comparison:
@@ -189,3 +183,19 @@ It presents measured simulation outcomes and both frozen-MPC and online-RLS-MPC
 deltas versus fixed control, including online update acceptance counts, without
 asserting that either controller is safer unless the recorded violation metrics
 support that conclusion.
+
+
+## Project scope clarification (simulation-first)
+
+The target deliverable is a reproducible software research prototype with a
+thermal simulator, ML estimators, fault scenarios, safety-aware control
+experiments, a dashboard, and publication-quality graphs. A real hardware
+telemetry adapter, physical fan integration, hardware-in-the-loop tests, and
+sensor calibration are not required for this project scope. Hardware-related
+limitations remain documented so simulation findings are not misrepresented.
+
+Stage 14 is considered implemented for this scope as a Streamlit dashboard
+that replays generated CSV telemetry and visualizes uploaded experiment JSON.
+Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
+in the report linked above. The remaining work is software-side polish,
+broader visual analytics, final integration checks, and reproducibility review.
