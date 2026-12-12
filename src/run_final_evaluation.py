@@ -3,8 +3,8 @@ from __future__ import annotations
 import argparse, json, platform, sys
 from pathlib import Path
 import numpy as np
-from run_research_evaluation import run_evaluation as run_model_benchmark
-from run_closed_loop_evaluation import run_evaluation as run_closed_loop
+from run_research_evaluation import run_benchmark as run_model_benchmark
+from run_closed_loop_evaluation import run_closed_loop_evaluation as run_closed_loop
 
 def _numeric_summary(rows):
     keys = sorted({k for row in rows for k,v in row.items() if isinstance(v,(int,float)) and not isinstance(v,bool)})
@@ -23,8 +23,8 @@ def run_final_evaluation(seeds=None, runs=50, steps=500, closed_loop_steps=150, 
     model_rows=[]; control_rows=[]; seed_outputs=[]
     for seed in seeds:
         seed_dir=root / f"seed_{seed}"; seed_dir.mkdir(parents=True, exist_ok=True)
-        model = run_model_benchmark(runs=runs, steps=steps, seed=seed, out=str(seed_dir / "model_benchmark"))
-        control = run_closed_loop(seeds=[seed], training_runs=max(20,runs//2), training_steps=steps, simulation_steps=closed_loop_steps, out=str(seed_dir / "closed_loop"))
+        model = run_model_benchmark(runs=runs, steps=steps, seed=seed, output_dir=str(seed_dir / "model_benchmark"))
+        control = run_closed_loop(seeds=[seed], training_runs=max(20,runs//2), training_steps=steps, simulation_steps=closed_loop_steps, output_dir=str(seed_dir / "closed_loop"))
         model_rows.append(model); control_rows.append(control)
         seed_outputs.append({"seed":seed,"model_benchmark_path":str(seed_dir/"model_benchmark"),"closed_loop_path":str(seed_dir/"closed_loop")})
     metrics={"experiment":{"name":"stage15_final_multiseed_evaluation","seeds":seeds,"runs_per_seed":runs,"steps_per_run":steps,"closed_loop_steps":closed_loop_steps,"evidence_type":"synthetic_simulation_only","python_version":sys.version,"platform":platform.platform()},"model_benchmark_per_seed":model_rows,"model_benchmark_numeric_summary":_numeric_summary(model_rows),"closed_loop_per_seed":control_rows,"seed_outputs":seed_outputs,"limitations":["Synthetic simulator only; no measured thermal plant, airflow, or hardware validation.","Seeds quantify simulator stochasticity, not real-world population uncertainty.","Closed-loop MPC depends on assumed future workload and heuristic uncertainty margins.","Temperature thresholds are experiment settings, not hardware safety limits.","No hardware-in-the-loop, sensor calibration, actuator characterization, or independent engineering safety review."]}
