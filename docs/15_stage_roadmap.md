@@ -112,6 +112,27 @@ The report generator formats recorded results only; it does not invent missing
 metrics or turn simulation findings into hardware claims.
 
 
+## Safety-gated fan probing evaluation
+
+`python src/run_probe_safety_evaluation.py --seeds 2026 2027 2028 --training-runs 50 --training-steps 500 --simulation-steps 150 --horizon 4 --temperature-limit 45 --engineering-margin 1`
+
+This evaluates a baseline fan command and one-fan-at-a-time positive PWM
+perturbations. The gate sees only learned-model upper trajectories, a residual
+uncertainty margin, an engineering margin, and tachometer-confirmed faults.
+Fault labels stored inside the simulator are not supplied to the gate. A
+deep-copied simulator is used only after selection to score the selected
+candidate's counterfactual trajectory offline; it is not available to the
+decision logic. The experiment records rejected candidates, selected probes,
+unsafe probes accepted under the counterfactual simulator, temperature
+violations, and energy proxy. The no-safe-candidate behavior holds the previous
+command and is not a validated hardware-safe fallback.
+
+Generate a report with:
+
+```bash
+python src/generate_probe_safety_report.py
+```
+
 ## Closed-loop evaluation entry point
 
 `python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4`
