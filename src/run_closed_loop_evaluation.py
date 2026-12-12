@@ -235,8 +235,8 @@ def run_closed_loop_evaluation(
         raise ValueError("provide one or more unique seeds")
     if training_runs < 12 or training_steps < 20 or simulation_steps < 10:
         raise ValueError("insufficient run/step count for evaluation")
-    if not np.isfinite(temperature_limit):
-        raise ValueError("temperature_limit must be finite")
+    if not np.isfinite(temperature_limit) or temperature_limit <= 0:
+        raise ValueError("temperature_limit must be finite and positive")
     if horizon < 1:
         raise ValueError("horizon must be positive")
 
@@ -267,8 +267,11 @@ def run_closed_loop_evaluation(
             grouped[scenario][policy] = {
                 "runs": len(rows),
                 "mean_maximum_temperature_degC": float(np.mean([r["maximum_temperature_degC"] for r in rows])),
+                "std_maximum_temperature_degC": float(np.std([r["maximum_temperature_degC"] for r in rows])),
                 "mean_temperature_violation_steps": float(np.mean([r["temperature_violation_steps"] for r in rows])),
+                "std_temperature_violation_steps": float(np.std([r["temperature_violation_steps"] for r in rows])),
                 "mean_fan_energy_proxy": float(np.mean([r["fan_energy_proxy"] for r in rows])),
+                "std_fan_energy_proxy": float(np.std([r["fan_energy_proxy"] for r in rows])),
                 "mean_fallback_steps": float(np.mean([r["fallback_steps"] for r in rows])),
                 "mean_no_safe_action_steps": float(np.mean([r["no_safe_action_steps"] for r in rows])),
             }
