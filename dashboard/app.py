@@ -125,7 +125,7 @@ with research_tab:
                     changes.append({"scenario": scenario, **delta})
             if changes:
                 st.dataframe(pd.DataFrame(changes), use_container_width=True)
-        elif "models" in metrics:
+        elif "models" in metrics and "seed_results" not in metrics:
             st.markdown("### Run-wise model benchmark")
             experiment = metrics.get("experiment", {})
             st.caption(
