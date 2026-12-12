@@ -128,7 +128,12 @@ def analyze_seed_sweep(input_dir: str | Path, output_dir: str | Path) -> dict[st
     source = Path(input_dir)
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    seed_dirs = sorted(source.glob("seed_*"), key=lambda p: p.name)
+    seed_dirs = sorted(
+        (p for p in source.glob("seed_*") if p.is_dir()
+         and (p / "benchmark_metrics.json").is_file()
+         and (p / "benchmark_dataset.csv").is_file()),
+        key=lambda p: p.name,
+    )
     if not seed_dirs:
         raise FileNotFoundError(f"No seed_* benchmark directories found in {source}")
 
