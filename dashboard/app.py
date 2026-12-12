@@ -9,7 +9,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from dashboard.telemetry import fan_control_series, telemetry_series_columns
+from dashboard.telemetry import (\n    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,\n)
 
 from dashboard.metrics import (
     stage15_ablation_rows,
@@ -40,6 +40,14 @@ with telemetry_tab:
                 "These telemetry columns contain no usable numeric values and were skipped: "
                 + ", ".join(telemetry["invalid"])
             )
+        numeric_columns = available_zones + available_pwm + available_rpm
+        frame, coerced_invalid = coerce_telemetry_numeric(frame, numeric_columns)
+        if coerced_invalid:
+            details = ", ".join(
+                f"{column} ({count} invalid samples)"
+                for column, count in coerced_invalid.items()
+            )
+            st.warning("Non-numeric samples were treated as missing values: " + details)
 
         if not available_zones:
             st.error("The CSV must contain at least one numeric temperature_zone_N column.")
