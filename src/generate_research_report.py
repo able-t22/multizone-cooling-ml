@@ -44,8 +44,8 @@ def render_report(metrics: dict[str, Any]) -> str:
     horizon_results = metrics.get("recursive_horizon_metrics", {})
     if horizon_results:
         lines.extend([
-            "| Model | Horizon (steps) | MAE (°C) | RMSE (°C) | Samples |",
-            "|---|---:|---:|---:|---:|",
+            "| Model | Horizon (steps) | MAE (°C) | RMSE (°C) | Coverage | Samples |",
+            "|---|---:|---:|---:|---:|---:|",
         ])
         for model_name, horizons in horizon_results.items():
             for horizon, values in horizons.items():
@@ -53,7 +53,9 @@ def render_report(metrics: dict[str, Any]) -> str:
                     continue
                 lines.append(
                     f"| {model_name} | {horizon} | {values['mae_degC']:.6f} | "
-                    f"{values['rmse_degC']:.6f} | {values['samples']} |"
+                    f"{values['rmse_degC']:.6f} | "
+                    f"{values.get('uncertainty', {}).get('empirical_coverage_mean', float('nan')):.1%} | "
+                    f"{values['samples']} |"
                 )
     else:
         lines.append("No recursive horizon metrics were recorded.")
