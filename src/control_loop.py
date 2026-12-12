@@ -52,7 +52,6 @@ class SafetyAwareCoolingController:
         if fallback.shape != candidates.shape[1:]:
             raise ValueError("fallback sequence shape must match candidate horizon and fans")
 
-        eligible = candidates[:, :, ~faulted]
         if np.any(faulted):
             # Keep only sequences that do not request a failed fan.
             usable = np.all(np.abs(candidates[:, :, faulted]) <= 1e-12, axis=(1, 2))
