@@ -1,0 +1,35 @@
+name: Stage 5 Joint Fault and Workload Robustness
+on:
+  pull_request:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - "src/run_joint_robustness.py"
+      - "tests/test_joint_robustness.py"
+      - ".github/workflows/stage5-joint-robustness.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  joint-robustness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_joint_robustness.py --train-runs 12 --test-runs-per-cell 2 --steps 120 --out data/experiments/joint_robustness_smoke
+      - run: python src/run_joint_robustness.py --train-runs 50 --test-runs-per-cell 10 --steps 500 --seed 2026 --out data/experiments/joint_robustness_full
+      - run: test -s data/experiments/joint_robustness_full/joint_robustness_metrics.json && test -s data/experiments/joint_robustness_full/joint_robustness_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage5-joint-robustness
+          path: |
+            data/experiments/joint_robustness_smoke/
+            data/experiments/joint_robustness_full/
+          if-no-files-found: error
+          retention-days: 14
