@@ -7,8 +7,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.thermal_sim_advanced import ThermalSimulator, SimConfig
-from src.excitation import FanExcitation, ExcitationConfig
+try:
+    from src.thermal_sim_advanced import ThermalSimulator, SimConfig
+    from src.excitation import FanExcitation, ExcitationConfig
+except ModuleNotFoundError:  # Support direct execution as a script.
+    from thermal_sim_advanced import ThermalSimulator, SimConfig
+    from excitation import FanExcitation, ExcitationConfig
 
 
 OUTPUT_DIR = Path("data/experiments/excitation")
