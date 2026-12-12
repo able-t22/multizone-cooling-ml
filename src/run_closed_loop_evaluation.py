@@ -46,6 +46,9 @@ def _training_data(runs: int, steps: int, seed: int):
         frame[f"target_delta_{column}"] = (
             frame.groupby("run_id")[column].shift(-1) - frame[column]
         )
+    # Align each row's workload to the next state transition being predicted.
+    for column in HEAT:
+        frame[column] = frame.groupby("run_id")[column].shift(-1)
     frame = frame.dropna(subset=FEATURES + TARGETS)
     ids = np.random.default_rng(seed + 77).permutation(frame.run_id.unique())
     train_count = max(6, int(len(ids) * 0.6))
@@ -275,6 +278,10 @@ def _run_policy(
             prior_features = np.asarray(
                 [previous_observation[column] for column in FEATURES], dtype=float
             )
+            # The current workload is the exogenous input for the transition
+            # whose temperature delta has just become observable.
+            for zone_index, column in enumerate(HEAT):
+                prior_features[FEATURES.index(column)] = heat[zone_index]
             observed_delta = np.asarray(
                 [row[column] - previous_observation[column] for column in TEMPS],
                 dtype=float,
