@@ -1,6 +1,5 @@
 from __future__ import annotations
 import json
-from pathlib import Path
 
 def test_final_evaluation_rejects_duplicate_seeds():
     from run_final_evaluation import run_final_evaluation
@@ -29,8 +28,6 @@ def test_numeric_summary_reports_population_spread():
 
 def test_manifest_labels_simulation_only(tmp_path):
     manifest = {"evidence_type": "synthetic_simulation_only", "seeds": [1,2]}
-    path = tmp_path / "manifest.json"
-    path.write_text(json.dumps(manifest))
-    loaded = json.loads(path.read_text())
+    loaded = json.loads(json.dumps(manifest))
     assert loaded["evidence_type"] == "synthetic_simulation_only"
     assert len(loaded["seeds"]) == 2
