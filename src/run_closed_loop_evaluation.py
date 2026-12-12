@@ -435,6 +435,7 @@ def run_closed_loop_evaluation(
             "horizon": int(horizon),
             "temperature_limit_degC": float(temperature_limit),
             "temperature_limit_scope": "synthetic benchmark assumption only; not a hardware safety limit",
+            "feature_alignment": "current measured state plus the workload applied during the next transition",
             "simulator_only": True,
             "code_revision": os.environ.get("GITHUB_SHA", "not_recorded"),
             "python_version": platform.python_version(),
