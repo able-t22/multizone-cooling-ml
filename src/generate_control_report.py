@@ -29,8 +29,8 @@ def render_control_report(metrics: dict[str, Any]) -> str:
         "",
         "## Results by scenario",
         "",
-        "| Scenario | Policy | Max temperature (°C) | Violation steps | Fan-energy proxy | Fallback steps | Accepted RLS updates | Rejected RLS updates |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Scenario | Policy | Max temperature (°C) | Violation steps | Fan-energy proxy | Fallback steps | Accepted RLS updates | Rejected RLS updates | Rolling residual samples |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for scenario, policies in scenarios.items():
         for policy, values in policies.items():
@@ -41,7 +41,8 @@ def render_control_report(metrics: dict[str, Any]) -> str:
                 f"{values['mean_fan_energy_proxy']:.3f} | "
                 f"{values['mean_fallback_steps']:.2f} | "
                 f"{values.get('mean_accepted_updates', 0.0):.2f} | "
-                f"{values.get('mean_rejected_updates', 0.0):.2f} |"
+                f"{values.get('mean_rejected_updates', 0.0):.2f} | "
+                f"{values.get('mean_rolling_residual_samples', 0.0):.2f} |"
             )
     lines.extend(["", "## Controller change versus fixed policy", ""])
     for scenario, policies in scenarios.items():
