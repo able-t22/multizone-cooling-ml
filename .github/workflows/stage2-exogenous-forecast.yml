@@ -1,0 +1,55 @@
+name: Stage 2 Exogenous Forecast Sensitivity
+
+on:
+  pull_request:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - "src/run_exogenous_forecast_sensitivity.py"
+      - "tests/test_exogenous_forecast_sensitivity.py"
+      - ".github/workflows/stage2-exogenous-forecast.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exogenous-forecast-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile source and tests
+        run: python -m compileall -q src tests
+      - name: Run complete test suite
+        run: python -m pytest -q
+      - name: Run two-seed smoke study
+        run: |
+          python src/run_exogenous_forecast_sensitivity.py \
+            --runs 12 --steps 60 --seeds 2026 2027 \
+            --out data/experiments/exogenous_forecast_smoke
+      - name: Run full three-seed study
+        run: |
+          python src/run_exogenous_forecast_sensitivity.py \
+            --runs 50 --steps 500 --seeds 2026 2027 2028 \
+            --out data/experiments/exogenous_forecast_full
+      - name: Verify reports
+        run: |
+          test -s data/experiments/exogenous_forecast_smoke/exogenous_forecast_sensitivity.json
+          test -s data/experiments/exogenous_forecast_full/exogenous_forecast_sensitivity.json
+          test -s data/experiments/exogenous_forecast_full/exogenous_forecast_sensitivity.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exogenous-forecast-sensitivity
+          path: |
+            data/experiments/exogenous_forecast_smoke/
+            data/experiments/exogenous_forecast_full/
+          if-no-files-found: error
+          retention-days: 14
