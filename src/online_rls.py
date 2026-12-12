@@ -58,9 +58,10 @@ class MultiOutputRLS:
         self.n_outputs = int(n_outputs)
         self.forgetting_factor = float(forgetting_factor)
         self.fit_intercept = bool(fit_intercept)
+        self.delta = float(delta)
         self._n_parameters = self.n_features + int(self.fit_intercept)
         self._coefficients = np.zeros((self._n_parameters, self.n_outputs))
-        self._covariance = np.eye(self._n_parameters) * float(delta)
+        self._covariance = np.eye(self._n_parameters) * self.delta
         self.samples_seen = 0
 
     def _prepare_x(self, X: ArrayLike) -> NDArray[np.float64]:
@@ -129,7 +130,7 @@ class MultiOutputRLS:
     def fit(self, X: ArrayLike, y: ArrayLike) -> "MultiOutputRLS":
         """Reset to the configured prior, then process the supplied sequence."""
         self._coefficients.fill(0.0)
-        self._covariance = np.eye(self._n_parameters) * 1000.0
+        self._covariance = np.eye(self._n_parameters) * self.delta
         self.samples_seen = 0
         return self.partial_fit(X, y)
 
