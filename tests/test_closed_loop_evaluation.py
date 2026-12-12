@@ -37,6 +37,8 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         assert scenario["mpc_online_rls"]["runs"] == 1
         assert "change_vs_fixed" in scenario["mpc"]
         assert "change_vs_fixed" in scenario["mpc_online_rls"]
+        assert "mean_fault_detection_step" in scenario["mpc"]
+        assert "mean_fault_detection_step" in scenario["mpc_online_rls"]
         assert scenario["mpc_online_rls"]["mean_accepted_updates"] >= 0
     assert len(result["per_run_results"]) == 12
     for row in result["per_run_results"]:
