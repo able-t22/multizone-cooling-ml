@@ -60,6 +60,7 @@ def _rows_for_run(run_id: int, seed: int, steps: int, workload_name: str,
     rng = np.random.default_rng(seed + 100)
     pwm = rng.uniform(35, 65, 3)
     rows = []
+    heat = rng.uniform(0.2, 1.2, 3)
     for step in range(steps):
         if step % 25 == 0:
             pwm = np.clip(pwm + rng.uniform(-12, 12, 3), 20, 95)
