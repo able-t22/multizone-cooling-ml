@@ -114,13 +114,24 @@ metrics or turn simulation findings into hardware claims.
 
 `python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4`
 
-This runs fixed-policy versus MPC simulations in normal operation and each
-single-fan outage, using a predictor trained on separate generated runs. It
-records actual simulated temperature-limit violations, maximum temperatures,
-fan-energy proxy, fallback usage and tachometer fault-detection timing. The
-temperature limit is an explicit synthetic experiment setting, not a real
-equipment limit. The experiment assumes known workload over the MPC horizon
-and uses an additive residual-based uncertainty margin heuristic.
+This runs three paired controller policies in normal operation and each
+single-fan outage: fixed 70% fan control, frozen-Ridge MPC, and MPC using a
+transactionally updated online-RLS predictor. All policies use matching
+simulation seeds and workloads. The model-training, uncertainty-calibration,
+and online-update acceptance partitions are separated by independent run IDs.
+Each online transition is used only after its next observation arrives, and an
+update is committed only if validation MAE on the separate online-validation
+partition remains within 2% of its pre-update baseline (plus a small absolute
+tolerance). The experiment records accepted/rejected updates, temperature
+violations, maximum temperatures, fan-energy proxy, fallback usage, and
+tachometer fault-detection timing.
+
+The temperature limit is an explicit synthetic experiment setting, not a real
+equipment limit. The current workload is held constant over the MPC horizon.
+Online RLS updates the point predictor, but the uncertainty margin remains
+calibrated from the frozen Ridge predictor; it is not recalibrated after
+updates. The fixed validation gate is repeatedly reused and may itself be
+overfit. None of these mechanisms constitutes hardware safety evidence.
 
 The unit test exercises a small version of this pipeline. A full multi-seed run
 and analysis of whether MPC improves safety/energy trade-offs remains required.
@@ -132,6 +143,7 @@ A report renderer is available for the closed-loop comparison:
 python src/generate_control_report.py
 ```
 
-It presents measured simulation outcomes and MPC-versus-fixed-policy deltas
-without asserting that MPC is safer unless the recorded violation metrics
+It presents measured simulation outcomes and both frozen-MPC and online-RLS-MPC
+deltas versus fixed control, including online update acceptance counts, without
+asserting that either controller is safer unless the recorded violation metrics
 support that conclusion.
