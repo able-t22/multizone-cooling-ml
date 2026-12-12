@@ -18,6 +18,7 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
             "simulation_steps": 50,
             "horizon": 4,
             "temperature_limit_degC": 45.0,
+            "simulator_config": {"sensor_noise_std": 0.12},
         },
         "scenario_summary": {
             "normal": {
@@ -62,6 +63,7 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
     assert "12.00" in report
     assert "-2.000" in report
     assert "Synthetic simulator only." in report
+    assert "Sensor-noise standard deviation: 0.12 °C" in report
 
 
 def test_control_report_rejects_missing_scenario_results():
