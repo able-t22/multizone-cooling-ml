@@ -45,7 +45,7 @@ Mean values across the three seeds:
   groups. The result is conditional on the simulator, scenario set, seeds and
   synthetic 45 °C limit.
 - Compared with fixed control, frozen MPC reduced the fan-energy proxy by about
-  38% to 57%, depending on the scenario, but increased mean maximum temperature
+  44% to 58%, depending on the scenario, but increased mean maximum temperature
   by about 1.0 °C to 4.4 °C. This is an energy/temperature trade-off, not proof
   that MPC is safer.
 - Online-RLS MPC behaved similarly to frozen MPC. Relative to frozen MPC, its
