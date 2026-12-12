@@ -27,6 +27,7 @@ def render_probe_report(metrics: dict[str, Any]) -> str:
         f"- Probe horizon: {experiment.get('horizon', 'n/a')}",
         f"- Synthetic temperature limit: {experiment.get('temperature_limit_degC', 'n/a')} °C",
         f"- Engineering margin: {experiment.get('engineering_margin_degC', 'n/a')} °C",
+        f"- Sensor-noise standard deviation: {experiment.get('simulator_config', {}).get('sensor_noise_std', 'n/a')} °C",
         "",
         "## Results by scenario",
         "",
