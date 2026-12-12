@@ -62,7 +62,7 @@ class TachometerMonitor:
         expected = self.max_rpm * command / 100.0
         commanded = command >= self.minimum_command_pwm
         mismatch = commanded & (rpm < expected * self.minimum_rpm_ratio)
-        healthy = ~mismatch
+        healthy_response = commanded & ~mismatch
 
         for fan in range(self.n_fans):
             if mismatch[fan]:
@@ -70,11 +70,18 @@ class TachometerMonitor:
                 self._healthy[fan] = 0
                 if self._mismatch[fan] >= self.fault_debounce:
                     self._faulted[fan] = True
-            else:
+            elif healthy_response[fan]:
+                # Recovery requires positive evidence: the fan must be
+                # commanded above the diagnostic threshold and meet expected
+                # RPM for consecutive samples. An uncommanded fan is unknown,
+                # not healthy.
                 self._healthy[fan] += 1
                 self._mismatch[fan] = 0
                 if self._healthy[fan] >= self.recovery_debounce:
                     self._faulted[fan] = False
+            else:
+                self._healthy[fan] = 0
+                self._mismatch[fan] = 0
 
         return TachometerStatus(
             faulted=tuple(bool(value) for value in self._faulted),
