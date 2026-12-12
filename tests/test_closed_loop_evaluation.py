@@ -35,6 +35,15 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         assert "change_vs_fixed" in scenario["mpc_online_rls"]
         assert scenario["mpc_online_rls"]["mean_accepted_updates"] >= 0
     assert len(result["per_run_results"]) == 12
+    for row in result["per_run_results"]:
+        if row["policy"] == "mpc_online_rls":
+            adaptation = row["online_adaptation"]
+            assert adaptation["attempted_updates"] == 9
+            assert (
+                adaptation["accepted_updates"] + adaptation["rejected_updates"]
+                == adaptation["attempted_updates"]
+            )
+            assert adaptation["guard_is_thermal_safety_proof"] is False
     split = saved["experiment"]["runwise_split"]
     assert split["partitions_disjoint"] is True
     assert not set(split["training_run_ids"]) & set(split["uncertainty_calibration_run_ids"])
