@@ -49,14 +49,15 @@ def main():
     if missing:
         raise ValueError(f"Input dataset is missing columns: {missing}")
     data = data.dropna(subset=required).copy()
-    data = data.sort_values(["run_id", "timestamp"]).reset_index(drop=True)
 
-    # Match train_model.py's deterministic run-wise holdout exactly.
+    # Match train_model.py's row order and deterministic run-wise holdout exactly.
     splitter = GroupShuffleSplit(
         n_splits=1, test_size=args.test_size, random_state=args.seed
     )
     _, test_idx = next(splitter.split(data[features], data[TARGETS], data["run_id"]))
     test_runs = set(data.iloc[test_idx]["run_id"].unique())
+
+    data = data.sort_values(["run_id", "timestamp"]).reset_index(drop=True)
 
     records = []
     max_horizon = max(horizons)
