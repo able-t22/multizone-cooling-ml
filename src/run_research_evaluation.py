@@ -53,6 +53,11 @@ def build_experiment_frame(runs: int, steps: int, seed: int) -> pd.DataFrame:
         frame[f"target_delta_{column}"] = (
             frame.groupby("run_id")[column].shift(-1) - frame[column]
         )
+    # A row predicts the next temperature transition. Align known workload
+    # inputs to the next transition, not the workload that produced the
+    # already-observed current temperature.
+    for column in WORKLOAD:
+        frame[column] = frame.groupby("run_id")[column].shift(-1)
     return frame.dropna(subset=FEATURES + TARGETS).reset_index(drop=True)
 
 
