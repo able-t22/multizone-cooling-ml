@@ -5,7 +5,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from run_online_adaptation import run_online_adaptation  # noqa: E402
+from run_online_adaptation import (  # noqa: E402
+    _make_shifted_run,
+    run_online_adaptation,
+)
+from run_research_evaluation import WORKLOAD  # noqa: E402
 
 
 def test_online_adaptation_records_pre_and_post_shift_predictions(tmp_path):
@@ -31,3 +35,24 @@ def test_online_adaptation_records_pre_and_post_shift_predictions(tmp_path):
         assert phase["samples"] > 0
         assert set(phase) >= {"ridge_frozen", "rls_frozen", "rls_online"}
     assert result["artifacts"]["trace_csv"] == str(trace_path)
+
+
+
+def test_shifted_run_aligns_workload_to_next_temperature_transition():
+    steps = 90
+    frame = _make_shifted_run(
+        run_id=99,
+        seed=501,
+        steps=steps,
+        shift_fraction=0.5,
+        fan_effect_scale=0.6,
+    )
+    # The generated workload is piecewise constant, with a transition at 70.
+    # The prepared sample immediately before that boundary must carry the
+    # workload used by the transition at the boundary.
+    boundary_row = frame.loc[frame["timestamp"] == 69.0].iloc[0]
+    for column in WORKLOAD:
+        zone = int(column.rsplit("_", 1)[1])
+        assert boundary_row[column] == frame.loc[
+            frame["timestamp"] == 70.0, column
+        ].iloc[0]
