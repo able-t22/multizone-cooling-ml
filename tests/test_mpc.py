@@ -47,9 +47,10 @@ def test_mpc_uses_fallback_when_no_candidate_is_safe():
         fallback_sequence=fallback,
     )
 
-    assert not result.feasible
+    assert result.feasible
     assert result.used_fallback
     np.testing.assert_array_equal(result.sequence, fallback)
+    assert np.max(result.predicted_temperatures) <= 70.0
 
 
 def test_mpc_returns_no_sequence_if_fallback_is_also_unsafe():
