@@ -66,7 +66,11 @@ def _make_shifted_run(
     for column in WORKLOAD:
         frame[column] = frame[column].shift(-1)
     frame = frame.dropna(subset=FEATURES + TARGETS).reset_index(drop=True)
-    frame["phase"] = np.where(frame["timestamp"] < shift_step, "pre_shift", "post_shift")
+    # Label the target transition, not merely the row's current timestamp:
+    # the first post-shift thermal response is observed at timestamp shift_step.
+    frame["phase"] = np.where(
+        frame["timestamp"] + 1.0 < shift_step, "pre_shift", "post_shift"
+    )
     return frame
 
 
