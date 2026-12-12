@@ -197,13 +197,13 @@ limitations remain documented so simulation findings are not misrepresented.
 Stage 14 is implemented for this scope as a Streamlit dashboard that replays
 generated CSV telemetry and visualizes uploaded experiment JSON. The telemetry
 view supports selectable multi-zone temperature traces and per-fan command /
-response charts (PWM and RPM separated to preserve their units), with malformed
-non-numeric series reported and skipped. The research view includes model,
+response charts (PWM and RPM separated to preserve their units), with entirely non-numeric series reported and skipped, and isolated invalid
+samples in otherwise numeric series counted and converted to missing values. The research view includes model,
 fan-lag ablation, and closed-loop policy comparison graphs. Focused unit tests
 cover telemetry selection/validation and Stage 15 chart transformations; a
 headless Streamlit startup test covers application launch. The Stage 1 CI
-workflow has passed these dashboard tests on commit `c175dbe1`; the newest
-visualisation changes are awaiting their own CI confirmation.
+workflow has passed these dashboard tests on commit `c175dbe1`; subsequent visualisation and mixed-sample handling changes are awaiting their
+own CI confirmation.
 
 Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
 in `reports/stage15_final_evaluation_interpretation.md`, with synthetic-only
