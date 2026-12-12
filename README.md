@@ -72,14 +72,35 @@ closed-loop controller test. It writes:
 Use `--max-starts-per-run` to limit forecast origins and reduce runtime on
 resource-constrained environments.
 
-## 7. Suggested next development stages
+## 7. Online RLS adaptation evaluation
+
+After the offline Ridge model has been trained, evaluate online multi-output
+recursive least squares (RLS):
+
+```bash
+python src/evaluate_rls.py
+```
+
+RLS starts from the offline Ridge coefficients and intercept. For each held-out
+run, it predicts the next-step temperature changes before updating from the
+observed target (prequential evaluation). Its covariance is reset at the start
+of each independent run. The script compares static Ridge and adapting RLS,
+including sequential learning-curve bins, and writes:
+
+- `data/experiments/rls/rls_metrics.json`
+- `data/experiments/rls/rls_predictions.csv`
+
+The forgetting factor and initial covariance can be adjusted with
+`--forgetting-factor` and `--initial-covariance`. These are tunable algorithm
+parameters; compare them on validation runs before selecting final values.
+
+## 8. Suggested next development stages
 
 1. Plot measured and predicted temperatures on held-out runs.
-2. Implement multi-output RLS, initialised from the offline fit.
-3. Estimate prediction uncertainty from held-out residuals and calibration data.
-4. Add candidate fan probes and upper-confidence temperature checks.
-5. Add selected N-1 fan-outage simulations and recovery feasibility checks.
-6. Implement MPC only after the predictor is stable and validated.
+2. Estimate prediction uncertainty from held-out residuals and calibration data.
+3. Add candidate fan probes and upper-confidence temperature checks.
+4. Add selected N-1 fan-outage simulations and recovery feasibility checks.
+5. Implement MPC only after the predictor is stable and validated.
 
 ## Important modelling notes
 
