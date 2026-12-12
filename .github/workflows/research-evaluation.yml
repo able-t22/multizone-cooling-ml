@@ -1,0 +1,111 @@
+name: Scheduled Research Evaluation
+
+on:
+  push:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - ".github/workflows/research-evaluation.yml"
+      - "src/run_research_evaluation.py"
+      - "src/run_seed_sweep.py"
+      - "src/run_online_adaptation.py"
+      - "src/run_closed_loop_evaluation.py"
+      - "src/run_probe_safety_evaluation.py"
+      - "src/generate_probe_safety_report.py"
+      - "src/adaptive_thermal_model.py"
+      - "src/online_rls.py"
+      - "src/transactional_rls.py"
+      - "src/control_loop.py"
+      - "src/uncertainty.py"
+      - "src/generate_research_report.py"
+      - "src/generate_control_report.py"
+      - "src/thermal_sim.py"
+      - "src/generate_dataset.py"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Independent simulation runs per seed (minimum 12)
+        required: false
+        default: "50"
+      steps:
+        description: Steps per run (minimum 20)
+        required: false
+        default: "500"
+      seeds:
+        description: Space-separated independent random seeds
+        required: false
+        default: "2026 2027 2028"
+  schedule:
+    - cron: "0 2 * * *"
+
+concurrency:
+  group: research-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUNS: ${{ github.event.inputs.runs || '50' }}
+      STEPS: ${{ github.event.inputs.steps || '500' }}
+      SEEDS: ${{ github.event.inputs.seeds || '2026 2027 2028' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Pin every run to the exact commit that triggered it.
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run multi-seed benchmark
+        run: |
+          python src/run_seed_sweep.py --seeds $SEEDS --runs "$RUNS" --steps "$STEPS" --out data/experiments/scheduled_research
+      - name: Evaluate streaming RLS adaptation under fan-effect drift
+        run: |
+          for seed in $SEEDS; do
+            python src/run_online_adaptation.py \
+              --runs "$RUNS" --training-steps "$STEPS" --test-steps 300 \
+              --seed "$seed" \
+              --out "data/experiments/scheduled_research/online_adaptation/seed_$seed"
+          done
+      - name: Compare fixed, frozen-MPC, online-RLS-MPC and N-1 scenarios
+        run: |
+          python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --sensor-noise-std 0.12 --out data/experiments/scheduled_research/closed_loop
+      - name: Evaluate uncertainty-aware fan probing in normal and N-1 scenarios
+        run: |
+          python src/run_probe_safety_evaluation.py \
+            --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" \
+            --simulation-steps 150 --horizon 4 --temperature-limit 40 \
+            --sensor-noise-std 0.12 --out data/experiments/scheduled_research/probe_safety
+      - name: Generate fan probe safety report
+        run: |
+          python src/generate_probe_safety_report.py \
+            --input data/experiments/scheduled_research/probe_safety/probe_safety_metrics.json \
+            --out data/experiments/scheduled_research/probe_safety/probe_safety_report.md
+      - name: Generate closed-loop report
+        run: |
+          python src/generate_control_report.py \
+            --input data/experiments/scheduled_research/closed_loop/closed_loop_metrics.json \
+            --out data/experiments/scheduled_research/closed_loop/closed_loop_report.md
+      - name: Generate per-seed reports
+        run: |
+          for seed in $SEEDS; do
+            python src/generate_research_report.py \
+              --input "data/experiments/scheduled_research/seed_$seed/benchmark_metrics.json" \
+              --out "data/experiments/scheduled_research/seed_$seed/research_report.md"
+          done
+      - name: Upload research artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: multizone-cooling-research-${{ github.run_number }}
+          path: data/experiments/scheduled_research/
+          if-no-files-found: error
+          retention-days: 30

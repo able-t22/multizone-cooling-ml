@@ -1,0 +1,72 @@
+name: Stage 1 Diagnostics Validation
+
+on:
+  pull_request:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - "src/analyze_stage1.py"
+      - "src/run_fan_lag_study.py"
+      - "tests/test_fan_lag_study.py"
+      - "dashboard/app.py"
+      - "reports/stage1_evaluation_report.md"
+      - "tests/test_analyze_stage1.py"
+      - "src/run_research_evaluation.py"
+      - "src/run_seed_sweep.py"
+      - ".github/workflows/stage1-diagnostics.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-stage1-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile source and tests
+        run: python -m compileall -q src tests
+      - name: Run complete test suite
+        run: python -m pytest -q
+      - name: Generate two-seed smoke benchmark
+        run: |
+          python src/run_seed_sweep.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/stage1_ci_smoke
+      - name: Generate consolidated residual diagnostics
+        run: |
+          python src/analyze_stage1.py \
+            --input data/experiments/stage1_ci_smoke \
+            --out data/experiments/stage1_ci_smoke/diagnostics
+      - name: Run multi-lag fan ablation smoke study
+        run: |
+          python src/run_fan_lag_study.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/fan_lag_ci_smoke
+      - name: Run full three-seed fan-lag research study
+        run: |
+          python src/run_fan_lag_study.py --seeds 2026 2027 2028 --runs 50 --steps 500 --out data/experiments/fan_lag_full
+      - name: Verify report outputs
+        run: |
+          test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_diagnostics.json
+          test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_evaluation_report.md
+          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.json
+          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.md
+          test -s data/experiments/fan_lag_full/fan_lag_study.json
+          test -s data/experiments/fan_lag_full/fan_lag_study.md
+      - name: Upload diagnostic smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage1-diagnostics-smoke-${{ github.run_id }}
+          path: |
+            data/experiments/stage1_ci_smoke/diagnostics/
+            data/experiments/fan_lag_ci_smoke/
+            data/experiments/fan_lag_full/
+          if-no-files-found: warn
+          retention-days: 14

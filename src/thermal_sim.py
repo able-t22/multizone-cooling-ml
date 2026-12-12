@@ -18,6 +18,28 @@ class SimConfig:
     rpm_time_constant: float = 4.0
     thermal_time_constant: float = 100.0
 
+    def __post_init__(self):
+        if self.n_zones != 3 or self.n_fans != 3:
+            raise ValueError("the current thermal plant supports exactly three zones and three fans")
+        if not np.isfinite(self.dt) or self.dt <= 0:
+            raise ValueError("dt must be finite and positive")
+        if (
+            not np.isfinite(self.ambient_min)
+            or not np.isfinite(self.ambient_max)
+            or self.ambient_min >= self.ambient_max
+        ):
+            raise ValueError("ambient bounds must be finite and ambient_min < ambient_max")
+        for name, value in (
+            ("max_rpm", self.max_rpm),
+            ("rpm_time_constant", self.rpm_time_constant),
+            ("thermal_time_constant", self.thermal_time_constant),
+        ):
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not np.isfinite(self.sensor_noise_std) or self.sensor_noise_std < 0:
+            raise ValueError("sensor_noise_std must be finite and non-negative")
+
+
 class ThermalSimulator:
     def __init__(self, seed=1, config=None):
         self.cfg = config or SimConfig()
@@ -39,6 +61,12 @@ class ThermalSimulator:
         self.fault_fan = -1
         self.fault_status = 0
         self.t = 0
+
+    def measure_temperatures(self):
+        """Return the current sensor observation without exposing plant state."""
+        return self.temp + self.rng.normal(
+            0.0, self.cfg.sensor_noise_std, size=self.cfg.n_zones
+        )
 
     def step(self, pwm, heat_load):
         pwm = np.clip(np.asarray(pwm, dtype=float), 0.0, 100.0)
@@ -62,8 +90,7 @@ class ThermalSimulator:
         dtemp = heating - natural_loss - fan_cooling
         self.temp = self.temp + self.cfg.dt * dtemp
 
-        measured = self.temp + self.rng.normal(
-            0.0, self.cfg.sensor_noise_std, size=3)
+        measured = self.measure_temperatures()
         fan_power = float(np.sum(0.8 + 7.0 * normalized_rpm**3))
         row = {
             "timestamp": self.t * self.cfg.dt,
