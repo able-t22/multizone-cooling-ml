@@ -77,3 +77,19 @@ def test_mpc_rejects_malformed_candidates_and_unsafe_margins():
             target_temperatures=[70.0], fallback_sequence=[[0.0], [0.0]],
             uncertainty_margin=-1.0
         )
+
+
+
+def test_empty_candidate_set_uses_only_the_separately_checked_fallback():
+    fallback = np.full((2, 2), 60.0)
+    result = select_mpc_sequence(
+        np.empty((0, 2, 2)),
+        rollout=lambda sequence: np.full((2, 1), 40.0),
+        temperature_limits=[45.0],
+        target_temperatures=[40.0],
+        fallback_sequence=fallback,
+    )
+
+    assert result.feasible
+    assert result.used_fallback
+    np.testing.assert_array_equal(result.sequence, fallback)
