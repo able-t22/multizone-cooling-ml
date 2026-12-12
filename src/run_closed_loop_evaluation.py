@@ -365,8 +365,16 @@ def run_closed_loop_evaluation(
         grouped[scenario] = {}
         for policy in ("fixed", "mpc", "mpc_online_rls"):
             rows = [r for r in all_results if r["failed_fan"] == failed_fan and r["policy"] == policy]
+            detected_steps = [
+                row["fault_detection_step"]
+                for row in rows
+                if row["fault_detection_step"] is not None
+            ]
             grouped[scenario][policy] = {
                 "runs": len(rows),
+                "mean_fault_detection_step": (
+                    float(np.mean(detected_steps)) if detected_steps else None
+                ),
                 "mean_maximum_temperature_degC": float(np.mean([r["maximum_temperature_degC"] for r in rows])),
                 "std_maximum_temperature_degC": float(np.std([r["maximum_temperature_degC"] for r in rows])),
                 "mean_temperature_violation_steps": float(np.mean([r["temperature_violation_steps"] for r in rows])),
