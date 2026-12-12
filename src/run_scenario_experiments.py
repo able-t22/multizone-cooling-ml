@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from src.experiment_config import ScenarioManager
-from src.thermal_sim import ThermalSimulator
+from src.thermal_sim_advanced import ThermalSimulator
 
 
 OUTPUT_DIR = Path("data/experiments/scenarios")
