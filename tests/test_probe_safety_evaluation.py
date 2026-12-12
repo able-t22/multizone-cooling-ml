@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from run_probe_safety_evaluation import (  # noqa: E402
+    _eligible_probe_order,
     _probe_sequences,
     run_probe_safety_evaluation,
 )
@@ -56,3 +57,11 @@ def test_probe_safety_experiment_records_normal_and_n_minus_one_scenarios(tmp_pa
     assert len(result["per_run_results"]) == 4
     assert len(__import__("pandas").read_csv(trace_path)) == 40
     assert all("trace" not in row for row in result["per_run_results"])
+
+
+
+def test_probe_order_skips_tachometer_faulted_fans_and_rotates_healthy_fans():
+    faulted = np.array([True, False, False])
+    assert _eligible_probe_order(faulted, 0) == [2, 3, 0]
+    assert _eligible_probe_order(faulted, 1) == [3, 2, 0]
+    assert _eligible_probe_order(np.array([True, True, True]), 0) == [0]
