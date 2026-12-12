@@ -22,6 +22,7 @@ from run_research_evaluation import (
     FEATURES,
     TARGETS,
     TEMPERATURES,
+    WORKLOAD,
     build_experiment_frame,
 )
 
@@ -62,6 +63,8 @@ def _make_shifted_run(
     frame = pd.DataFrame(rows).sort_values("timestamp").reset_index(drop=True)
     for column in TEMPERATURES:
         frame[f"target_delta_{column}"] = frame[column].shift(-1) - frame[column]
+    for column in WORKLOAD:
+        frame[column] = frame[column].shift(-1)
     frame = frame.dropna(subset=FEATURES + TARGETS).reset_index(drop=True)
     frame["phase"] = np.where(frame["timestamp"] < shift_step, "pre_shift", "post_shift")
     return frame
