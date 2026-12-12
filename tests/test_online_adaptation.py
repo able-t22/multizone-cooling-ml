@@ -32,6 +32,7 @@ def test_online_adaptation_records_pre_and_post_shift_predictions(tmp_path):
     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
     assert saved["experiment"]["prediction_before_update"] is True
+    assert "next-step workload" in saved["experiment"]["feature_alignment"]
     assert set(saved["phase_metrics"]) == {"pre_shift", "post_shift"}
     for phase in saved["phase_metrics"].values():
         assert phase["samples"] > 0
