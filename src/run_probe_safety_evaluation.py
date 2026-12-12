@@ -18,15 +18,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import mean_absolute_error
 from sklearn.preprocessing import StandardScaler
 
-from control_loop import SafetyAwareCoolingController
-from generate_dataset import generate_run
 from run_closed_loop_evaluation import (
-    FEATURES,
-    TARGETS,
-    TEMPS,
     _fit_dynamics,
     _rollout_model,
     _training_data,
@@ -233,6 +227,7 @@ def run_probe_safety_evaluation(
         raise ValueError("margins must be non-negative and probe_increment positive")
 
     rows: list[dict[str, Any]] = []
+    trace_rows: list[dict[str, Any]] = []
     for seed in seeds:
         train, calibration, online_validation = _training_data(
             training_runs, training_steps, seed
@@ -254,9 +249,17 @@ def run_probe_safety_evaluation(
                 minimum_headroom=minimum_headroom,
                 probe_increment=probe_increment,
             )
-            result.pop("trace")
+            scenario_trace = result.pop("trace")
             result["seed"] = int(seed)
             rows.append(result)
+            trace_rows.extend(
+                {
+                    "seed": int(seed),
+                    **item,
+                    "failed_fan": int(failed_fan),
+                }
+                for item in scenario_trace
+            )
 
     summary: dict[str, Any] = {}
     for failed_fan in (-1, 0, 1, 2):
@@ -314,35 +317,6 @@ def run_probe_safety_evaluation(
     }
     metrics_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
-    trace_rows = []
-    for seed in seeds:
-        train, calibration, online_validation = _training_data(
-            training_runs, training_steps, seed
-        )
-        scaler, model, quantiles, _ = _fit_dynamics(
-            train, calibration, online_validation
-        )
-        for failed_fan in (-1, 0, 1, 2):
-            trace_rows.extend(
-                {
-                    "seed": int(seed),
-                    **item,
-                    "failed_fan": int(failed_fan),
-                }
-                for item in _run_probe_scenario(
-                    seed=seed + 10000,
-                    failed_fan=failed_fan,
-                    steps=simulation_steps,
-                    horizon=horizon,
-                    scaler=scaler,
-                    model=model,
-                    uncertainty_quantiles=quantiles,
-                    temperature_limit=temperature_limit,
-                    engineering_margin=engineering_margin,
-                    minimum_headroom=minimum_headroom,
-                    probe_increment=probe_increment,
-                )["trace"]
-            )
     pd.DataFrame(trace_rows).to_csv(trace_path, index=False)
     print(f"Saved probe safety metrics to {metrics_path}")
     return result
