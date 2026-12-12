@@ -38,3 +38,16 @@ def test_tachometer_rejects_invalid_measurements():
         monitor.update([50], [1000])
     with pytest.raises(ValueError):
         monitor.update([50, 50], [1000, -1])
+
+
+
+def test_uncommanded_fan_does_not_accumulate_recovery_evidence():
+    monitor = TachometerMonitor(1, fault_debounce=2, recovery_debounce=3)
+    monitor.update([100], [0])
+    assert monitor.update([100], [0]).faulted == (True,)
+
+    for _ in range(10):
+        status = monitor.update([0], [0])
+
+    assert status.faulted == (True,)
+    assert status.healthy_counts == (0,)
