@@ -80,8 +80,11 @@ class MultiOutputRLS:
 
     def _prepare_y(self, y: ArrayLike, n_samples: int) -> NDArray[np.float64]:
         target = np.asarray(y, dtype=np.float64)
-        if target.ndim == 1 and self.n_outputs == 1:
-            target = target.reshape(-1, 1)
+        if target.ndim == 1:
+            if self.n_outputs == 1:
+                target = target.reshape(-1, 1)
+            elif n_samples == 1 and target.size == self.n_outputs:
+                target = target.reshape(1, -1)
         if target.ndim != 2 or target.shape != (n_samples, self.n_outputs):
             raise ValueError(
                 "y must have shape "
