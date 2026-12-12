@@ -28,6 +28,7 @@ def test_runwise_benchmark_writes_reproducible_manifest_and_dataset(tmp_path):
 
     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
+    assert "next-step workload" in saved["experiment"]["feature_alignment"]
     assert saved["experiment"]["split_method"].startswith("independent run IDs")
     assert set(saved["experiment"]["train_run_ids"]).isdisjoint(
         saved["experiment"]["calibration_run_ids"]
