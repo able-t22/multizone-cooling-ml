@@ -106,26 +106,34 @@ class MultiOutputRLS:
         lam = self.forgetting_factor
 
         for x, target in zip(x_batch, y_batch):
-            px = self._covariance @ x
-            denominator = lam + float(x @ px)
-            if not np.isfinite(denominator) or denominator <= np.finfo(float).eps:
-                raise FloatingPointError("RLS gain denominator is not positive finite")
+            # Convert NumPy overflow/invalid warnings into a controlled
+            # FloatingPointError so transactional callers can reject safely.
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                px = self._covariance @ x
+                denominator = lam + float(x @ px)
+                if (
+                    not np.isfinite(denominator)
+                    or denominator <= np.finfo(float).eps
+                ):
+                    raise FloatingPointError(
+                        "RLS gain denominator is not positive finite"
+                    )
 
-            gain = px / denominator
-            error = target - (x @ self._coefficients)
-            self._coefficients += np.outer(gain, error)
-            self._covariance = (
-                self._covariance - np.outer(gain, x @ self._covariance)
-            ) / lam
-            # Round-off can introduce a tiny asymmetric component.
-            self._covariance = 0.5 * (
-                self._covariance + self._covariance.T
-            )
-            if not (
-                np.isfinite(self._coefficients).all()
-                and np.isfinite(self._covariance).all()
-            ):
-                raise FloatingPointError("RLS update produced non-finite state")
+                gain = px / denominator
+                error = target - (x @ self._coefficients)
+                self._coefficients += np.outer(gain, error)
+                self._covariance = (
+                    self._covariance - np.outer(gain, x @ self._covariance)
+                ) / lam
+                # Round-off can introduce a tiny asymmetric component.
+                self._covariance = 0.5 * (
+                    self._covariance + self._covariance.T
+                )
+                if not (
+                    np.isfinite(self._coefficients).all()
+                    and np.isfinite(self._covariance).all()
+                ):
+                    raise FloatingPointError("RLS update produced non-finite state")
             self.samples_seen += 1
 
         return self
