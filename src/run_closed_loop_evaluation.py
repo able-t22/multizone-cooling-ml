@@ -69,7 +69,7 @@ def _fit_dynamics(train: pd.DataFrame, calibration: pd.DataFrame):
 
 
 def _candidate_sequences(horizon: int) -> np.ndarray:
-    levels = (35.0, 60.0, 85.0)
+    levels = (0.0, 35.0, 60.0, 85.0)
     rows = []
     for combination in itertools.product(levels, repeat=3):
         rows.append(np.tile(np.asarray(combination, dtype=float), (horizon, 1)))
