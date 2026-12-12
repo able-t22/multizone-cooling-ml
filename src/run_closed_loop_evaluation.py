@@ -370,6 +370,15 @@ def run_closed_loop_evaluation(
                 grouped[scenario][policy]["mean_rejected_updates"] = float(
                     np.mean([r["online_adaptation"]["rejected_updates"] for r in rows])
                 )
+                grouped[scenario][policy]["mean_rolling_residual_samples"] = float(
+                    np.mean([r["online_adaptation"]["rolling_residual_samples"] for r in rows])
+                )
+                grouped[scenario][policy]["adaptive_uncertainty_active_runs"] = int(
+                    sum(
+                        r["online_adaptation"]["adaptive_uncertainty_active"]
+                        for r in rows
+                    )
+                )
         fixed_metrics = grouped[scenario]["fixed"]
         for adaptive_policy in ("mpc", "mpc_online_rls"):
             mpc_metrics = grouped[scenario][adaptive_policy]
