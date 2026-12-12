@@ -210,7 +210,22 @@ validation.
 
 Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
 in `reports/stage15_final_evaluation_interpretation.md`, with synthetic-only
-scope and limitations. The current branch's Stage 15 end-to-end rerun remains
-pending CI confirmation. Do not treat a prior successful run as validation of
-subsequent code changes. Remaining work is final integration checks,
-reproducibility review, and roadmap evidence reconciliation.
+scope and limitations. The final evaluation and Stage 1 diagnostics workflows
+both passed on validation commit `32cfb9446ca94729b6a1f6e544cef6b41bbe333f`
+(GitHub Actions runs `48992457978` and `48992458005`). The Stage 15 run
+verified source/dashboard compilation, dashboard dependencies, the complete
+test suite, the smoke evaluation, the five-seed final evaluation, report and
+manifest outputs, and artifact upload. The Stage 1 run verified compilation,
+the complete test suite, a two-seed reproducibility smoke benchmark, report
+generation, and artifact upload.
+
+The dashboard's final multi-seed view also exposes population standard
+deviation charts for model and ablation metrics, and lets the reader switch
+closed-loop graphs between mean and population standard deviation. This is a
+presentation enhancement; it does not change the underlying experiment data.
+
+The subsequent dashboard chart enhancement is committed separately and must
+pass its own CI before it is considered validated. Remaining work is final
+integration and reproducibility review, dashboard evidence review, and
+preparation of the final research handoff. Hardware integration remains out of
+scope for this simulation-first project.
