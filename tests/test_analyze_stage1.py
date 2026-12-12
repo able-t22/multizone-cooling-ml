@@ -35,3 +35,8 @@ def test_partition_validation_rejects_run_leakage():
             "calibration_run_ids": [2, 3],
             "test_run_ids": [4],
         })
+
+
+def test_residual_summary_rejects_mismatched_shapes():
+    with pytest.raises(ValueError, match="matching"):
+        summarize_residuals(np.zeros((2, 3)), np.zeros((3, 3)))
