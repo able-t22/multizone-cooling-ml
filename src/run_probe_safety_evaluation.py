@@ -196,6 +196,7 @@ def _run_probe_scenario(
             "selected_candidate_index": selected_index,
             "probe_selected": bool(chosen_probe),
             "tachometer_confirmed_faults": faulted.tolist(),
+            "faulted_probe_candidates_skipped": int(np.sum(faulted)),
             "minimum_predicted_headroom_degC": float(predicted_minimum_headroom),
             "counterfactual_horizon_safe": counterfactual_safe,
             "counterfactual_maximum_temperature_degC": counterfactual_maximum,
