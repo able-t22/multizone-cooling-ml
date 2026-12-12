@@ -92,7 +92,8 @@ def _run_probe_scenario(
     simulator.fault_status = int(failed_fan >= 0)
     workloads = _workload_profile(steps, seed + 5000)
     monitor = TachometerMonitor(3, fault_debounce=3, recovery_debounce=5)
-    current_pwm = np.full(3, 50.0, dtype=float)
+    probe_baseline_pwm = np.full(3, 50.0, dtype=float)
+    last_command = probe_baseline_pwm.copy()
     limits = np.full(3, temperature_limit, dtype=float)
     horizon_scale = np.arange(1, horizon + 1, dtype=float)[:, None]
     uncertainty_margin = horizon_scale * uncertainty_quantiles[None, :]
@@ -108,13 +109,13 @@ def _run_probe_scenario(
 
     for step in range(steps):
         heat = workloads[step]
-        status = monitor.update(current_pwm, simulator.rpm.copy())
+        status = monitor.update(last_command, simulator.rpm.copy())
         faulted = np.asarray(status.faulted, dtype=bool)
         if failed_fan >= 0 and faulted[failed_fan] and fault_detected_at is None:
             fault_detected_at = step
 
         sequences = _probe_sequences(
-            current_pwm, horizon, probe_increment=probe_increment
+            probe_baseline_pwm, horizon, probe_increment=probe_increment
         )
         predicted = np.stack([
             _rollout_model(
@@ -145,7 +146,7 @@ def _run_probe_scenario(
         )
         if selected_index is None:
             no_safe_candidate_steps += 1
-            command = current_pwm.copy()
+            command = last_command.copy()
             chosen_probe = False
             predicted_minimum_headroom = min(decision.minimum_headroom_by_candidate)
             counterfactual_safe = None
@@ -185,7 +186,7 @@ def _run_probe_scenario(
             "fan_3_pwm": float(command[2]),
             "fan_energy_proxy": float(row["fan_power"]),
         })
-        current_pwm = command
+        last_command = command.copy()
 
     return {
         "failed_fan": int(failed_fan),
