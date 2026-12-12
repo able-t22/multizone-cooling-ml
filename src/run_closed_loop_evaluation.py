@@ -167,11 +167,12 @@ def _run_policy(
     uncertainty_quantiles: np.ndarray,
     temperature_limit: float,
     horizon: int,
+    sensor_noise_std: float,
     adaptive_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     simulator = ThermalSimulator(
         seed=seed,
-        config=SimConfig(sensor_noise_std=0.0),
+        config=SimConfig(sensor_noise_std=sensor_noise_std),
     )
     simulator.fault_fan = int(failed_fan)
     simulator.fault_status = int(failed_fan >= 0)
@@ -320,6 +321,7 @@ def run_closed_loop_evaluation(
     simulation_steps: int = 150,
     temperature_limit: float = 45.0,
     horizon: int = 4,
+    sensor_noise_std: float = 0.12,
     output_dir: str | Path = "data/experiments/closed_loop_evaluation",
 ) -> dict[str, Any]:
     if len(seeds) < 1 or len(set(seeds)) != len(seeds):
@@ -330,6 +332,8 @@ def run_closed_loop_evaluation(
         raise ValueError("temperature_limit must be finite and positive")
     if horizon < 1:
         raise ValueError("horizon must be positive")
+    if not np.isfinite(sensor_noise_std) or sensor_noise_std < 0:
+        raise ValueError("sensor_noise_std must be finite and non-negative")
 
     all_results = []
     for seed in seeds:
@@ -351,6 +355,7 @@ def run_closed_loop_evaluation(
                     uncertainty_quantiles=quantiles,
                     temperature_limit=temperature_limit,
                     horizon=horizon,
+                    sensor_noise_std=sensor_noise_std,
                     adaptive_state=adaptive_state,
                 ))
 
@@ -421,7 +426,7 @@ def run_closed_loop_evaluation(
             "numpy_version": np.__version__,
             "pandas_version": pd.__version__,
             "scikit_learn_version": __import__("sklearn").__version__,
-            "simulator_config": asdict(SimConfig(sensor_noise_std=0.0)),
+            "simulator_config": asdict(SimConfig(sensor_noise_std=sensor_noise_std)),
             "training_seed_derivation": "run seed = base seed + run_id",
             "simulation_seed_derivation": "simulation seed = base seed + 10000; workload seed = simulation seed + 5000",
             "controller_config": {
@@ -498,6 +503,7 @@ def main() -> None:
     parser.add_argument("--simulation-steps", type=int, default=150)
     parser.add_argument("--temperature-limit", type=float, default=45.0)
     parser.add_argument("--horizon", type=int, default=4)
+    parser.add_argument("--sensor-noise-std", type=float, default=0.12)
     parser.add_argument("--out", default="data/experiments/closed_loop_evaluation")
     args = parser.parse_args()
     run_closed_loop_evaluation(
@@ -507,6 +513,7 @@ def main() -> None:
         simulation_steps=args.simulation_steps,
         temperature_limit=args.temperature_limit,
         horizon=args.horizon,
+        sensor_noise_std=args.sensor_noise_std,
         output_dir=args.out,
     )
 
