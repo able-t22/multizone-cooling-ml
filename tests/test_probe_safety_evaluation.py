@@ -71,8 +71,6 @@ def test_probe_order_skips_tachometer_faulted_fans_and_rotates_healthy_fans():
 
 def test_probe_safety_never_commands_a_tachometer_confirmed_failed_fan():
     from run_probe_safety_evaluation import _run_probe_scenario
-    from thermal_sim import SimConfig, ThermalSimulator
-    from sklearn.preprocessing import StandardScaler
     from run_closed_loop_evaluation import _fit_dynamics, _training_data
 
     train, calibration, validation = _training_data(12, 25, 29)
@@ -89,6 +87,7 @@ def test_probe_safety_never_commands_a_tachometer_confirmed_failed_fan():
         engineering_margin=1.0,
         minimum_headroom=0.0,
         probe_increment=10.0,
+        sensor_noise_std=0.12,
     )
 
     assert result["fault_detection_step"] is not None
