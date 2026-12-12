@@ -227,6 +227,98 @@ with research_tab:
                 st.bar_chart(
                     phase_frame.pivot(index="phase", columns="model", values="MAE °C/step")
                 )
+        elif metrics.get("experiment", {}).get("name") == "fan_rpm_history_lag_ablation":
+            st.markdown("### Fan RPM history ablation")
+            experiment = metrics.get("experiment", {})
+            st.caption(
+                f"Simulation-only · seeds={experiment.get('seeds', [])} · "
+                f"runs/seed={experiment.get('runs_per_seed', 'n/a')} · "
+                f"steps/run={experiment.get('steps_per_run', 'n/a')}"
+            )
+            summary = metrics.get("summary", {})
+            summary_rows = []
+            for configuration, values in summary.items():
+                summary_rows.append({
+                    "configuration": configuration,
+                    "mean MAE °C/step": values.get("mae_mean"),
+                    "MAE population SD": values.get("mae_std_population"),
+                    "mean RMSE °C/step": values.get("rmse_mean"),
+                    "RMSE population SD": values.get("rmse_std_population"),
+                })
+            if summary_rows:
+                summary_frame = pd.DataFrame(summary_rows).sort_values("mean MAE °C/step")
+                st.dataframe(summary_frame, use_container_width=True)
+                st.subheader("Mean held-out MAE by fan feature set")
+                st.bar_chart(summary_frame.set_index("configuration")[["mean MAE °C/step"]])
+                baseline = summary.get("no_fan", {})
+                if baseline:
+                    baseline_mae = baseline.get("mae_mean")
+                    current = summary.get("fan_current", {})
+                    if baseline_mae is not None and current.get("mae_mean") is not None:
+                        improvement = baseline_mae - current["mae_mean"]
+                        st.metric(
+                            "MAE improvement from current fan RPM",
+                            f"{improvement:.6f} °C/step",
+                            delta=f"{(improvement / baseline_mae * 100):.2f}% vs no-fan baseline",
+                        )
+            seed_rows = []
+            for seed_result in metrics.get("seed_results", []):
+                seed = seed_result.get("seed")
+                for configuration, values in seed_result.get("configurations", {}).items():
+                    seed_rows.append({
+                        "seed": seed,
+                        "configuration": configuration,
+                        "MAE °C/step": values.get("mae_degC_per_step"),
+                        "RMSE °C/step": values.get("rmse_degC_per_step"),
+                        "test samples": values.get("test_samples"),
+                    })
+            if seed_rows:
+                st.subheader("Per-seed results")
+                st.dataframe(pd.DataFrame(seed_rows), use_container_width=True)
+            st.subheader("Interpretation and limitations")
+            st.write(metrics.get("limitations", []))
+        elif metrics.get("experiment", {}).get("name") == "stage1_runwise_residual_diagnostics":
+            st.markdown("### Stage 1 run-wise residual diagnostics")
+            experiment = metrics.get("experiment", {})
+            seeds = experiment.get("seeds", [])
+            st.caption(
+                f"Simulation-only · seeds={seeds} · model={experiment.get('model', 'n/a')}"
+            )
+            seed_rows = []
+            zone_rows = []
+            for item in metrics.get("seed_results", []):
+                scores = item.get("residual_diagnostics", {})
+                seed_rows.append({
+                    "seed": item.get("seed"),
+                    "test samples": scores.get("samples"),
+                    "MAE °C/step": scores.get("aggregate_mae_degC_per_step"),
+                    "RMSE °C/step": scores.get("aggregate_rmse_degC_per_step"),
+                })
+                for zone, values in scores.get("per_zone", {}).items():
+                    zone_rows.append({
+                        "seed": item.get("seed"),
+                        "zone": zone.replace("target_delta_temperature_", ""),
+                        "bias °C/step": values.get("bias_degC_per_step"),
+                        "residual SD": values.get("residual_std_degC_per_step"),
+                        "MAE": values.get("mae_degC_per_step"),
+                        "RMSE": values.get("rmse_degC_per_step"),
+                        "P95 absolute error": values.get("p95_absolute_error_degC_per_step"),
+                        "P99 absolute error": values.get("p99_absolute_error_degC_per_step"),
+                    })
+            if seed_rows:
+                seed_frame = pd.DataFrame(seed_rows)
+                st.dataframe(seed_frame, use_container_width=True)
+                a, b = st.columns(2)
+                a.metric("Mean held-out MAE", f"{seed_frame['MAE °C/step'].mean():.5f} °C/step")
+                b.metric("Mean held-out RMSE", f"{seed_frame['RMSE °C/step'].mean():.5f} °C/step")
+                st.bar_chart(seed_frame.set_index("seed")[["MAE °C/step", "RMSE °C/step"]])
+            if zone_rows:
+                st.subheader("Per-zone residual diagnostics")
+                zone_frame = pd.DataFrame(zone_rows)
+                st.dataframe(zone_frame, use_container_width=True)
+                st.bar_chart(zone_frame.pivot(index="zone", columns="seed", values="P95 absolute error"))
+            st.subheader("Interpretation and limitations")
+            st.write(metrics.get("limitations", []))
         elif "seed_results" in metrics:
             st.markdown("### Multi-seed evaluation summary")
             model_rows = []

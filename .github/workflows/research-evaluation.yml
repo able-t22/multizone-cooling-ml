@@ -20,6 +20,8 @@ on:
       - "src/generate_control_report.py"
       - "src/thermal_sim.py"
       - "src/generate_dataset.py"
+      - "src/analyze_stage1.py"
+      - "tests/test_analyze_stage1.py"
   workflow_dispatch:
     inputs:
       runs:
@@ -102,6 +104,11 @@ jobs:
               --input "data/experiments/scheduled_research/seed_$seed/benchmark_metrics.json" \
               --out "data/experiments/scheduled_research/seed_$seed/research_report.md"
           done
+      - name: Generate consolidated Stage 1 residual diagnostics
+        run: |
+          python src/analyze_stage1.py \\
+            --input data/experiments/scheduled_research \\
+            --out data/experiments/scheduled_research/stage1_analysis
       - name: Upload research artifacts
         uses: actions/upload-artifact@v4
         with:
