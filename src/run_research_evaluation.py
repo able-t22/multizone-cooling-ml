@@ -340,6 +340,7 @@ def run_benchmark(
             "runs_requested": int(runs),
             "steps_per_run": int(steps),
             "rows_after_target_alignment": int(len(frame)),
+            "feature_alignment": "each row uses the next-step workload input to predict the following temperature delta",
             "split_method": "independent run IDs; no row-wise random split",
             "train_run_ids": train_ids,
             "calibration_run_ids": calibration_ids,
