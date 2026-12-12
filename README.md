@@ -152,3 +152,6 @@ python src/generate_control_report.py
 
 The report compares MPC against the fixed policy by normal and single-fan-outage
 scenario, including temperature violations, energy proxy and fallback behavior.
+The scheduled research workflow is prepared on the development branch. GitHub
+only activates scheduled workflows from the default branch, so its daily schedule
+will begin after this draft PR is reviewed and merged. It is not running yet.
