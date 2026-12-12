@@ -94,7 +94,30 @@ with research_tab:
         st.info("Upload benchmark_metrics.json, seed_sweep_summary.json or closed_loop_metrics.json.")
     else:
         metrics = json.load(metrics_upload)
-        if "scenario_summary" in metrics:
+        if metrics.get("experiment", {}).get("name") == "uncertainty_aware_single_fan_probe_safety":
+            st.markdown("### Uncertainty-aware fan probing safety evaluation")
+            config = metrics.get("experiment", {})
+            st.caption(
+                f"Simulation-only · seeds={config.get('seeds', [])} · "
+                f"limit={config.get('temperature_limit_degC', 'n/a')} °C · "
+                f"horizon={config.get('horizon', 'n/a')}"
+            )
+            probe_rows = [
+                {"scenario": scenario, **values}
+                for scenario, values in metrics.get("scenario_summary", {}).items()
+            ]
+            probe_frame = pd.DataFrame(probe_rows)
+            st.dataframe(probe_frame, use_container_width=True)
+            if not probe_frame.empty:
+                st.bar_chart(
+                    probe_frame.set_index("scenario")[
+                        ["mean_selected_probes", "mean_rejected_candidate_count",
+                         "mean_unsafe_accepted_probes"]
+                    ]
+                )
+            st.subheader("Limitations")
+            st.write(metrics.get("limitations", []))
+        elif "scenario_summary" in metrics:
             st.markdown("### Fixed control versus frozen MPC versus online-RLS MPC")
             config = metrics.get("experiment", {})
             st.caption(
