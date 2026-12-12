@@ -121,7 +121,11 @@ metrics or turn simulation findings into hardware claims.
 This evaluates a baseline fan command and one-fan-at-a-time positive PWM
 perturbations. The gate sees only learned-model upper trajectories, a residual
 uncertainty margin, an engineering margin, and tachometer-confirmed faults.
-Fault labels stored inside the simulator are not supplied to the gate. A
+Fault labels stored inside the simulator are not supplied to the gate. Once a
+fan is tachometer-confirmed as failed, every candidate (including the baseline)
+sets its PWM to zero for that fan; the no-safe-candidate hold path also zeros
+latched-fault fans. Fault recovery requires consecutive commanded-and-healthy
+RPM evidence, so a fan left uncommanded does not silently clear its fault. A
 deep-copied simulator is used only after selection to score the selected
 candidate's counterfactual trajectory offline; it is not available to the
 decision logic. The experiment records rejected candidates, selected probes,
@@ -155,7 +159,10 @@ The temperature limit is an explicit synthetic experiment setting, not a real
 equipment limit. Both closed-loop and probe experiments default to a sensor-noise
 standard deviation of 0.12 °C, matching the simulator's training-data default.
 The MPC rollout starts from the latest sensor measurement rather than reading
-the simulator's hidden internal temperature state. The current workload is held
+the simulator's hidden internal temperature state. If tachometer filtering
+removes every MPC candidate, the controller evaluates its separate fallback
+instead of relabeling that fallback as an ordinary candidate; fallback usage is
+therefore reported accurately. The current workload is held
 constant over the MPC horizon.
 Online RLS updates the point predictor; after a 20-residual warm-up, the
 uncertainty margin is updated using a rolling window of causal one-step RLS
