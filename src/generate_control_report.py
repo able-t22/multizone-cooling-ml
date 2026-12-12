@@ -35,13 +35,17 @@ def render_control_report(metrics: dict[str, Any]) -> str:
     ]
     for scenario, policies in scenarios.items():
         for policy, values in policies.items():
+            detection_step = values.get("mean_fault_detection_step")
+            detection_label = (
+                "n/a" if detection_step is None else f"{detection_step:.2f}"
+            )
             lines.append(
                 f"| {scenario} | {policy} | "
                 f"{values['mean_maximum_temperature_degC']:.3f} | "
                 f"{values['mean_temperature_violation_steps']:.2f} | "
                 f"{values['mean_fan_energy_proxy']:.3f} | "
                 f"{values['mean_fallback_steps']:.2f} | "
-                f"{'n/a' if values.get('mean_fault_detection_step') is None else f'{values['mean_fault_detection_step']:.2f}'} | "
+                f"{detection_label} | "
                 f"{values.get('mean_accepted_updates', 0.0):.2f} | "
                 f"{values.get('mean_rejected_updates', 0.0):.2f} | "
                 f"{values.get('mean_rolling_residual_samples', 0.0):.2f} |"
