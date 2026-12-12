@@ -248,16 +248,90 @@ with research_tab:
                 f"model runs/seed={config.get('runs_per_seed', 'n/a')} · "
                 f"steps/run={config.get('steps_per_run', 'n/a')}"
             )
-            st.subheader("Model benchmark across seeds")
-            model_summary = pd.DataFrame.from_dict(
-                metrics["model_benchmark_numeric_summary"], orient="index"
-            ).reset_index(names="metric")
-            st.dataframe(model_summary, use_container_width=True)
-            st.subheader("Closed-loop policy outcomes across seeds")
-            control_summary = pd.DataFrame.from_dict(
-                metrics["closed_loop_numeric_summary"], orient="index"
-            ).reset_index(names="metric")
-            st.dataframe(control_summary, use_container_width=True)
+
+            model_summary = metrics["model_benchmark_numeric_summary"]
+            st.subheader("Model prediction accuracy across seeds")
+            model_rows = []
+            for model_name in ("ridge_full", "rls_full"):
+                for metric_name, label in (
+                    ("mae_mean_degC_per_step", "MAE"),
+                    ("rmse_mean_degC_per_step", "RMSE"),
+                ):
+                    key = f"models.{model_name}.{metric_name}"
+                    if key in model_summary:
+                        model_rows.append({
+                            "model": model_name.replace("_full", "").upper(),
+                            "metric": label,
+                            "mean": model_summary[key]["mean"],
+                            "population_sd": model_summary[key]["population_std"],
+                        })
+            if model_rows:
+                model_frame = pd.DataFrame(model_rows)
+                st.bar_chart(model_frame.pivot(index="metric", columns="model", values="mean"))
+                st.dataframe(model_frame, use_container_width=True)
+
+            ablation_rows = []
+            for key, label in (
+                ("ablations.fan_lag_features.ridge_mae_change_without_lags", "Ridge"),
+                ("ablations.fan_lag_features.rls_mae_change_without_lags", "RLS"),
+            ):
+                if key in model_summary:
+                    ablation_rows.append({
+                        "model": label,
+                        "MAE change without fan lags": model_summary[key]["mean"],
+                        "population_sd": model_summary[key]["population_std"],
+                    })
+            if ablation_rows:
+                st.subheader("Fan-lag ablation")
+                st.caption("Negative change means removing fan-lag features reduced MAE.")
+                ablation_frame = pd.DataFrame(ablation_rows).set_index("model")
+                st.bar_chart(ablation_frame[["MAE change without fan lags"]])
+                st.dataframe(ablation_frame, use_container_width=True)
+
+            st.subheader("Closed-loop policy comparison across seeds")
+            control_summary = metrics["closed_loop_numeric_summary"]
+            scenario_rows = []
+            for key, value in control_summary.items():
+                parts = key.split(".")
+                if len(parts) != 3:
+                    continue
+                scenario, policy, metric_name = parts
+                if metric_name not in {
+                    "mean_maximum_temperature_degC",
+                    "mean_temperature_violation_steps",
+                    "mean_fan_energy_proxy",
+                }:
+                    continue
+                scenario_rows.append({
+                    "scenario": scenario,
+                    "policy": policy,
+                    "metric": metric_name,
+                    "mean": value["mean"],
+                    "population_sd": value["population_std"],
+                })
+            if scenario_rows:
+                control_frame = pd.DataFrame(scenario_rows)
+                metric_labels = {
+                    "mean_maximum_temperature_degC": "Maximum temperature (°C)",
+                    "mean_temperature_violation_steps": "Temperature violation steps",
+                    "mean_fan_energy_proxy": "Fan-energy proxy",
+                }
+                selected_metric = st.selectbox(
+                    "Closed-loop graph metric",
+                    options=list(metric_labels),
+                    format_func=lambda value: metric_labels[value],
+                    key="stage15_control_metric",
+                )
+                selected_frame = control_frame[
+                    control_frame["metric"] == selected_metric
+                ]
+                st.bar_chart(
+                    selected_frame.pivot(
+                        index="scenario", columns="policy", values="mean"
+                    )
+                )
+                st.dataframe(selected_frame, use_container_width=True)
+
             st.subheader("Evidence limitations")
             st.write(metrics.get("limitations", []))
         else:
