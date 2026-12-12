@@ -45,6 +45,11 @@ def test_probe_safety_experiment_records_normal_and_n_minus_one_scenarios(tmp_pa
     assert trace_path.exists()
     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
+    assert saved["experiment"]["python_version"]
+    partitions = saved["experiment"]["runwise_partitions_by_seed"]["13"]
+    assert not set(partitions["training_run_ids"]) & set(partitions["uncertainty_calibration_run_ids"])
+    assert not set(partitions["training_run_ids"]) & set(partitions["online_update_validation_run_ids"])
+    assert not set(partitions["uncertainty_calibration_run_ids"]) & set(partitions["online_update_validation_run_ids"])
     assert set(saved["scenario_summary"]) == {
         "normal", "fan_1_failed", "fan_2_failed", "fan_3_failed"
     }
