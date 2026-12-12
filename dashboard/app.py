@@ -302,6 +302,12 @@ with research_tab:
             if model_rows:
                 model_frame = pd.DataFrame(model_rows)
                 st.bar_chart(model_frame.pivot(index="metric", columns="model", values="mean"))
+                st.caption("Across-seed variability (population standard deviation)")
+                st.bar_chart(
+                    model_frame.pivot(
+                        index="metric", columns="model", values="population_sd"
+                    )
+                )
                 st.dataframe(model_frame, use_container_width=True)
 
             ablation_rows = stage15_ablation_rows(model_summary)
@@ -310,6 +316,8 @@ with research_tab:
                 st.caption("Negative change means removing fan-lag features reduced MAE.")
                 ablation_frame = pd.DataFrame(ablation_rows).set_index("model")
                 st.bar_chart(ablation_frame[["MAE change without fan lags"]])
+                st.caption("Across-seed variability (population standard deviation)")
+                st.bar_chart(ablation_frame[["population_sd"]])
                 st.dataframe(ablation_frame, use_container_width=True)
 
             st.subheader("Closed-loop policy comparison across seeds")
@@ -328,12 +336,21 @@ with research_tab:
                     format_func=lambda value: metric_labels[value],
                     key="stage15_control_metric",
                 )
+                selected_stat = st.selectbox(
+                    "Statistic to plot",
+                    options=["mean", "population_sd"],
+                    format_func=lambda value: (
+                        "Mean across seeds" if value == "mean"
+                        else "Population standard deviation across seeds"
+                    ),
+                    key="stage15_control_statistic",
+                )
                 selected_frame = control_frame[
                     control_frame["metric"] == selected_metric
                 ]
                 st.bar_chart(
                     selected_frame.pivot(
-                        index="scenario", columns="policy", values="mean"
+                        index="scenario", columns="policy", values=selected_stat
                     )
                 )
                 st.dataframe(selected_frame, use_container_width=True)
