@@ -29,8 +29,8 @@ def render_control_report(metrics: dict[str, Any]) -> str:
         "",
         "## Results by scenario",
         "",
-        "| Scenario | Policy | Max temperature (°C) | Violation steps | Fan-energy proxy | Fallback steps |",
-        "|---|---|---:|---:|---:|---:|",
+        "| Scenario | Policy | Max temperature (°C) | Violation steps | Fan-energy proxy | Fallback steps | Accepted RLS updates |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     for scenario, policies in scenarios.items():
         for policy, values in policies.items():
@@ -39,17 +39,19 @@ def render_control_report(metrics: dict[str, Any]) -> str:
                 f"{values['mean_maximum_temperature_degC']:.3f} | "
                 f"{values['mean_temperature_violation_steps']:.2f} | "
                 f"{values['mean_fan_energy_proxy']:.3f} | "
-                f"{values['mean_fallback_steps']:.2f} |"
+                f"{values['mean_fallback_steps']:.2f} | "
+                f"{values.get('mean_accepted_updates', 0.0):.2f} |"
             )
-    lines.extend(["", "## MPC change versus fixed policy", ""])
+    lines.extend(["", "## Controller change versus fixed policy", ""])
     for scenario, policies in scenarios.items():
-        change = policies.get("mpc", {}).get("change_vs_fixed", {})
-        if change:
-            lines.append(
-                f"- {scenario}: maximum temperature {change['maximum_temperature_degC']:+.3f} °C; "
-                f"violation steps {change['temperature_violation_steps']:+.2f}; "
-                f"fan-energy proxy {change['fan_energy_proxy']:+.3f}."
-            )
+        for policy in ("mpc", "mpc_online_rls"):
+            change = policies.get(policy, {}).get("change_vs_fixed", {})
+            if change:
+                lines.append(
+                    f"- {scenario}, {policy}: maximum temperature {change['maximum_temperature_degC']:+.3f} °C; "
+                    f"violation steps {change['temperature_violation_steps']:+.2f}; "
+                    f"fan-energy proxy {change['fan_energy_proxy']:+.3f}."
+                )
     lines.extend(["", "## Limitations", ""])
     for limitation in metrics.get("limitations", []):
         lines.append(f"- {limitation}")
