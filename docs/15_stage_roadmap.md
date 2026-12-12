@@ -194,8 +194,20 @@ telemetry adapter, physical fan integration, hardware-in-the-loop tests, and
 sensor calibration are not required for this project scope. Hardware-related
 limitations remain documented so simulation findings are not misrepresented.
 
-Stage 14 is considered implemented for this scope as a Streamlit dashboard
-that replays generated CSV telemetry and visualizes uploaded experiment JSON.
+Stage 14 is implemented for this scope as a Streamlit dashboard that replays
+generated CSV telemetry and visualizes uploaded experiment JSON. The telemetry
+view supports selectable multi-zone temperature traces and per-fan command /
+response charts (PWM and RPM separated to preserve their units), with malformed
+non-numeric series reported and skipped. The research view includes model,
+fan-lag ablation, and closed-loop policy comparison graphs. Focused unit tests
+cover telemetry selection/validation and Stage 15 chart transformations; a
+headless Streamlit startup test covers application launch. The Stage 1 CI
+workflow has passed these dashboard tests on commit `c175dbe1`; the newest
+visualisation changes are awaiting their own CI confirmation.
+
 Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
-in the report linked above. The remaining work is software-side polish,
-broader visual analytics, final integration checks, and reproducibility review.
+in `reports/stage15_final_evaluation_interpretation.md`, with synthetic-only
+scope and limitations. The current branch's Stage 15 end-to-end rerun remains
+pending CI confirmation. Do not treat a prior successful run as validation of
+subsequent code changes. Remaining work is final integration checks,
+reproducibility review, and roadmap evidence reconciliation.
