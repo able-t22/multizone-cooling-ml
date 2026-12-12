@@ -114,7 +114,7 @@ metrics or turn simulation findings into hardware claims.
 
 ## Safety-gated fan probing evaluation
 
-`python src/run_probe_safety_evaluation.py --seeds 2026 2027 2028 --training-runs 50 --training-steps 500 --simulation-steps 150 --horizon 4 --temperature-limit 45 --engineering-margin 1`
+`python src/run_probe_safety_evaluation.py --seeds 2026 2027 2028 --training-runs 50 --training-steps 500 --simulation-steps 150 --horizon 4 --temperature-limit 40 --engineering-margin 1`
 
 This evaluates a baseline fan command and one-fan-at-a-time positive PWM
 perturbations. The gate sees only learned-model upper trajectories, a residual
