@@ -49,7 +49,9 @@ def render_report(metrics: dict[str, Any]) -> str:
         ])
         for model_name, horizons in horizon_results.items():
             for horizon, values in horizons.items():
-                if horizon == "forecast_origins":
+                # Horizon dictionaries also contain scalar metadata such as
+                # calibration/test origin counts and nominal coverage.
+                if not isinstance(values, dict) or "mae_degC" not in values:
                     continue
                 lines.append(
                     f"| {model_name} | {horizon} | {values['mae_degC']:.6f} | "
@@ -102,8 +104,8 @@ def render_report(metrics: dict[str, Any]) -> str:
             "## Exploratory fan-delay identification",
             "",
             f"- Estimated sample delays: {delays.get('estimated_sample_delays', [])}",
-            f"- Delayed-feature residual sum of squares: {delays.get('residual_sum_squares', float('nan')):.6g}",
-            f"- Zero-delay baseline residual sum of squares: {delays.get('zero_delay_baseline_residual_sum_squares', float('nan')):.6g}",
+            f"- Independent training runs used: {delays.get('runs_used', 'not recorded')}",
+            f"- Aggregation: {delays.get('aggregation', 'not recorded')}",
             f"- Qualification: {delays.get('interpretation', 'Exploratory only.')}",
         ])
 
