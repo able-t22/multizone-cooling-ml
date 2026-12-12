@@ -41,6 +41,9 @@ class GuardedOnlineThermalModel:
         *,
         max_relative_degradation: float = 0.02,
         absolute_tolerance: float = 1e-5,
+        residual_window: int = 100,
+        uncertainty_coverage: float = 0.95,
+        minimum_residual_samples: int = 20,
     ) -> None:
         x_val = np.asarray(validation_features_scaled, dtype=float)
         y_val = np.asarray(validation_targets, dtype=float)
@@ -52,6 +55,10 @@ class GuardedOnlineThermalModel:
             raise ValueError("validation data must be non-empty and finite")
         if max_relative_degradation < 0 or absolute_tolerance < 0:
             raise ValueError("acceptance tolerances must be non-negative")
+        if residual_window < 1 or minimum_residual_samples < 1:
+            raise ValueError("residual window and minimum sample count must be positive")
+        if not 0.0 < uncertainty_coverage < 1.0:
+            raise ValueError("uncertainty_coverage must be in (0, 1]")
 
         self.estimator = estimator
         self.transaction = TransactionalRLS(estimator)
@@ -66,6 +73,10 @@ class GuardedOnlineThermalModel:
         self.attempted_updates = 0
         self.accepted_updates = 0
         self.rejection_reasons: dict[str, int] = {}
+        self.residual_window = int(residual_window)
+        self.uncertainty_coverage = float(uncertainty_coverage)
+        self.minimum_residual_samples = int(minimum_residual_samples)
+        self._absolute_residuals: list[NDArray[np.float64]] = []
 
     def predict(self, scaled_features: ArrayLike) -> NDArray[np.float64]:
         return self.estimator.predict(scaled_features)
@@ -74,7 +85,16 @@ class GuardedOnlineThermalModel:
         raw = np.asarray(raw_features, dtype=float).reshape(1, -1)
         scaled = self.scaler.transform(raw)
         target = np.asarray(target_delta, dtype=float).reshape(1, -1)
+        if target.shape[1] != self.estimator.n_outputs or not np.isfinite(target).all():
+            raise ValueError("target_delta must contain one finite value per output")
         self.attempted_updates += 1
+
+        # Score the current model before learning this newly observed transition.
+        # These pre-update residuals provide a causal, rolling uncertainty signal.
+        prior_prediction = self.estimator.predict(scaled)[0]
+        self._absolute_residuals.append(np.abs(target[0] - prior_prediction))
+        if len(self._absolute_residuals) > self.residual_window:
+            self._absolute_residuals.pop(0)
 
         allowed_mae = (
             self.baseline_mae * (1.0 + self.max_relative_degradation)
@@ -99,6 +119,30 @@ class GuardedOnlineThermalModel:
             )
         return result
 
+    def uncertainty_quantiles(self, fallback: ArrayLike) -> NDArray[np.float64]:
+        """Return rolling one-step absolute-residual quantiles.
+
+        Before enough causal residuals are available, retain the caller's
+        independent calibration quantiles. Once populated, use the finite-sample
+        higher order statistic per output. Serial dependence means this rolling
+        estimate is a heuristic, not a conformal coverage guarantee.
+        """
+        fallback_values = np.asarray(fallback, dtype=float)
+        if fallback_values.shape != (self.estimator.n_outputs,):
+            raise ValueError("fallback must have one quantile per output")
+        if not np.isfinite(fallback_values).all() or np.any(fallback_values < 0):
+            raise ValueError("fallback quantiles must be finite and non-negative")
+        if len(self._absolute_residuals) < self.minimum_residual_samples:
+            return fallback_values.copy()
+
+        residuals = np.vstack(self._absolute_residuals)
+        ordered = np.sort(residuals, axis=0)
+        rank = min(
+            len(ordered),
+            int(np.ceil((len(ordered) + 1) * self.uncertainty_coverage)),
+        )
+        return ordered[rank - 1].copy()
+
     def summary(self) -> dict[str, Any]:
         final_mae = float(
             mean_absolute_error(
@@ -113,6 +157,10 @@ class GuardedOnlineThermalModel:
             "rejection_reasons": dict(self.rejection_reasons),
             "validation_mae_baseline": self.baseline_mae,
             "validation_mae_final": final_mae,
+            "rolling_residual_samples": len(self._absolute_residuals),
+            "rolling_residual_window": self.residual_window,
+            "minimum_residual_samples_for_adaptive_uncertainty": self.minimum_residual_samples,
+            "adaptive_uncertainty_coverage_parameter": self.uncertainty_coverage,
             "acceptance_rule": (
                 "fixed run-disjoint validation MAE <= baseline MAE * "
                 f"{1.0 + self.max_relative_degradation:.4f} + "
