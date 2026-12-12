@@ -31,3 +31,14 @@ def test_manifest_labels_simulation_only(tmp_path):
     loaded = json.loads(json.dumps(manifest))
     assert loaded["evidence_type"] == "synthetic_simulation_only"
     assert len(loaded["seeds"]) == 2
+
+def test_numeric_summary_flattens_nested_closed_loop_metrics():
+    from run_final_evaluation import _numeric_summary
+    result = _numeric_summary([
+        {"normal": {"mpc": {"mean_fan_energy_proxy": 10.0}}},
+        {"normal": {"mpc": {"mean_fan_energy_proxy": 14.0}}},
+    ])
+    metric = result["normal.mpc.mean_fan_energy_proxy"]
+    assert metric["mean"] == 12.0
+    assert metric["population_std"] == 2.0
+    assert metric["n"] == 2
