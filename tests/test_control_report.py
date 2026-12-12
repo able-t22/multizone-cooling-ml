@@ -27,12 +27,14 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
                     "mean_temperature_violation_steps": 0.0,
                     "mean_fan_energy_proxy": 100.0,
                     "mean_fallback_steps": 0.0,
+                    "mean_fault_detection_step": None,
                 },
                 "mpc_online_rls": {
                     "mean_maximum_temperature_degC": 39.5,
                     "mean_temperature_violation_steps": 0.0,
                     "mean_fan_energy_proxy": 88.0,
                     "mean_fallback_steps": 1.0,
+                    "mean_fault_detection_step": 3.0,
                     "mean_accepted_updates": 12.0,
                     "mean_rejected_updates": 3.0,
                     "change_vs_fixed": {
@@ -46,6 +48,7 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
                     "mean_temperature_violation_steps": 0.0,
                     "mean_fan_energy_proxy": 90.0,
                     "mean_fallback_steps": 2.0,
+                    "mean_fault_detection_step": 3.0,
                     "change_vs_fixed": {
                         "maximum_temperature_degC": -2.0,
                         "temperature_violation_steps": 0.0,
@@ -61,6 +64,8 @@ def test_control_report_includes_scenario_comparisons_and_limitations():
     assert "Controller change versus fixed policy" in report
     assert "mpc_online_rls" in report
     assert "12.00" in report
+    assert "Fault detection step" in report
+    assert "3.00" in report
     assert "-2.000" in report
     assert "Synthetic simulator only." in report
     assert "Sensor-noise standard deviation: 0.12 °C" in report
