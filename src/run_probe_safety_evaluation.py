@@ -300,8 +300,16 @@ def run_probe_safety_evaluation(
     for failed_fan in (-1, 0, 1, 2):
         name = "normal" if failed_fan < 0 else f"fan_{failed_fan + 1}_failed"
         subset = [row for row in rows if row["failed_fan"] == failed_fan]
+        detected_steps = [
+            row["fault_detection_step"]
+            for row in subset
+            if row["fault_detection_step"] is not None
+        ]
         summary[name] = {
             "runs": len(subset),
+            "mean_fault_detection_step": (
+                float(np.mean(detected_steps)) if detected_steps else None
+            ),
             "mean_selected_probes": float(np.mean([r["selected_probes"] for r in subset])),
             "mean_rejected_candidate_count": float(np.mean([r["rejected_candidate_count"] for r in subset])),
             "mean_faulted_probe_candidates_skipped": float(
