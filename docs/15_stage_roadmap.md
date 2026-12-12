@@ -97,8 +97,12 @@ closed-loop evaluation, plots, comparison against all relevant ablations, and
 a final interpretation of failures and limitations.
 
 
-The benchmark now also records recursive temperature-prediction errors at
-1-, 3-, 5- and 10-step horizons for both Ridge and RLS. Future fan RPM,
+The benchmark aligns each row's workload feature to the workload applied
+during the next temperature transition, then predicts that transition's
+temperature delta. The same alignment is used by the closed-loop training
+pipeline and the online drift experiment. The benchmark also records recursive
+temperature-prediction errors at 1-, 3-, 5- and 10-step horizons for both Ridge
+and RLS. Future fan RPM,
 workload and ambient inputs are taken from the held-out recorded run while
 predicted temperatures are fed back recursively; this is a conditional
 forecast evaluation, not autonomous closed-loop control. Diagnostic parity
