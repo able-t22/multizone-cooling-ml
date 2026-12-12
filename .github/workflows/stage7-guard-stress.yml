@@ -1,0 +1,36 @@
+name: Stage 7 guarded adaptation stress
+
+on:
+  push:
+    branches: [research/stage7-guarded-adaptation-stress]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_guard_stress.py"
+      - "tests/test_guard_stress.py"
+      - ".github/workflows/stage7-guard-stress.yml"
+      - "src/adaptive_thermal_model.py"
+      - "src/transactional_rls.py"
+      - "src/online_rls.py"
+
+jobs:
+  guarded-adaptation-stress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_guard_stress.py --seeds 2026 --out data/experiments/guard_stress_smoke
+      - run: python src/run_guard_stress.py --seeds 2026 2027 2028 --out data/experiments/guard_stress_full
+      - run: test -s data/experiments/guard_stress_full/guard_stress_metrics.json
+      - run: test -s data/experiments/guard_stress_full/guard_stress_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage7-guarded-adaptation-stress
+          path: data/experiments/guard_stress_full/
+          if-no-files-found: error
