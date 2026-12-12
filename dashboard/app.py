@@ -227,6 +227,48 @@ with research_tab:
                 st.bar_chart(
                     phase_frame.pivot(index="phase", columns="model", values="MAE °C/step")
                 )
+        elif metrics.get("experiment", {}).get("name") == "stage1_runwise_residual_diagnostics":
+            st.markdown("### Stage 1 run-wise residual diagnostics")
+            experiment = metrics.get("experiment", {})
+            seeds = experiment.get("seeds", [])
+            st.caption(
+                f"Simulation-only · seeds={seeds} · model={experiment.get('model', 'n/a')}"
+            )
+            seed_rows = []
+            zone_rows = []
+            for item in metrics.get("seed_results", []):
+                scores = item.get("residual_diagnostics", {})
+                seed_rows.append({
+                    "seed": item.get("seed"),
+                    "test samples": scores.get("samples"),
+                    "MAE °C/step": scores.get("aggregate_mae_degC_per_step"),
+                    "RMSE °C/step": scores.get("aggregate_rmse_degC_per_step"),
+                })
+                for zone, values in scores.get("per_zone", {}).items():
+                    zone_rows.append({
+                        "seed": item.get("seed"),
+                        "zone": zone.replace("target_delta_temperature_", ""),
+                        "bias °C/step": values.get("bias_degC_per_step"),
+                        "residual SD": values.get("residual_std_degC_per_step"),
+                        "MAE": values.get("mae_degC_per_step"),
+                        "RMSE": values.get("rmse_degC_per_step"),
+                        "P95 absolute error": values.get("p95_absolute_error_degC_per_step"),
+                        "P99 absolute error": values.get("p99_absolute_error_degC_per_step"),
+                    })
+            if seed_rows:
+                seed_frame = pd.DataFrame(seed_rows)
+                st.dataframe(seed_frame, use_container_width=True)
+                a, b = st.columns(2)
+                a.metric("Mean held-out MAE", f"{seed_frame['MAE °C/step'].mean():.5f} °C/step")
+                b.metric("Mean held-out RMSE", f"{seed_frame['RMSE °C/step'].mean():.5f} °C/step")
+                st.bar_chart(seed_frame.set_index("seed")[["MAE °C/step", "RMSE °C/step"]])
+            if zone_rows:
+                st.subheader("Per-zone residual diagnostics")
+                zone_frame = pd.DataFrame(zone_rows)
+                st.dataframe(zone_frame, use_container_width=True)
+                st.bar_chart(zone_frame.pivot(index="zone", columns="seed", values="P95 absolute error"))
+            st.subheader("Interpretation and limitations")
+            st.write(metrics.get("limitations", []))
         elif "seed_results" in metrics:
             st.markdown("### Multi-seed evaluation summary")
             model_rows = []
