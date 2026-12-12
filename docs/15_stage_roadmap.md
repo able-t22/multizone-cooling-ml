@@ -130,10 +130,10 @@ tachometer fault-detection timing.
 
 The temperature limit is an explicit synthetic experiment setting, not a real
 equipment limit. The current workload is held constant over the MPC horizon.
-Online RLS updates the point predictor, but the uncertainty margin remains
-calibrated from the frozen Ridge predictor; it is not recalibrated after
-updates. The fixed validation gate is repeatedly reused and may itself be
-overfit. None of these mechanisms constitutes hardware safety evidence.
+Online RLS updates the point predictor; after a 20-residual warm-up, the
+uncertainty margin is updated using a rolling window of causal one-step RLS
+residuals. This is not a calibrated multi-step trajectory confidence bound.
+The fixed validation gate is repeatedly reused and may itself be overfit. None of these mechanisms constitutes hardware safety evidence.
 
 The unit test exercises a small version of this pipeline. A full multi-seed run
 and analysis of whether MPC improves safety/energy trade-offs remains required.
