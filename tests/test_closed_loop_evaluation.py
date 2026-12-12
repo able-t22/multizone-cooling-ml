@@ -13,7 +13,7 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         seeds=[9],
         training_runs=12,
         training_steps=25,
-        simulation_steps=10,
+        simulation_steps=25,
         temperature_limit=45.0,
         horizon=2,
         output_dir=tmp_path,
@@ -42,7 +42,9 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
     for row in result["per_run_results"]:
         if row["policy"] == "mpc_online_rls":
             adaptation = row["online_adaptation"]
-            assert adaptation["attempted_updates"] == 9
+            assert adaptation["attempted_updates"] == 24
+            assert adaptation["rolling_residual_samples"] == 24
+            assert adaptation["adaptive_uncertainty_active"] is True
             assert (
                 adaptation["accepted_updates"] + adaptation["rejected_updates"]
                 == adaptation["attempted_updates"]
