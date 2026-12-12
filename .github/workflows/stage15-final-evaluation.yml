@@ -1,0 +1,58 @@
+name: Stage 15 final evaluation and ablations
+on:
+  push:
+    branches: [research/stage15-final-evaluation]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+
+# Push and pull-request events for the same branch should not run duplicate
+# expensive multi-seed evaluations concurrently.
+concurrency:
+  group: stage15-final-evaluation-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  final-evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dashboard.txt pytest
+      - name: Compile source and dashboard
+        run: python -m compileall -q src dashboard
+      - name: Verify dashboard dependencies
+        run: python -c "import pandas, streamlit; print('Dashboard dependencies available')"
+      - name: Run complete test suite
+        run: python -m pytest -q
+      - name: Run final evaluation smoke test
+        run: >-
+          python src/run_final_evaluation.py
+          --seeds 2026 2027
+          --runs 20
+          --steps 180
+          --closed-loop-steps 60
+          --out data/experiments/stage15_smoke
+      - name: Run final multi-seed evaluation
+        run: >-
+          python src/run_final_evaluation.py
+          --seeds 2026 2027 2028 2029 2030
+          --runs 50
+          --steps 500
+          --closed-loop-steps 150
+          --out data/experiments/stage15_final
+      - name: Verify report and machine-readable outputs
+        run: |
+          test -s data/experiments/stage15_final/final_evaluation_metrics.json
+          test -s data/experiments/stage15_final/final_evaluation_report.md
+          test -s data/experiments/stage15_final/experiment_manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage15-final-evaluation
+          path: data/experiments/stage15_final/

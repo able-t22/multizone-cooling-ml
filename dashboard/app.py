@@ -9,10 +9,15 @@ import json
 import pandas as pd
 import streamlit as st
 
+from dashboard.telemetry import (
+    coerce_telemetry_numeric, fan_control_series, telemetry_series_columns,
+)
 
-ZONE_COLUMNS = [f"temperature_zone_{i}" for i in range(1, 4)]
-FAN_PWM_COLUMNS = [f"fan_{i}_pwm" for i in range(1, 4)]
-FAN_RPM_COLUMNS = [f"fan_{i}_rpm" for i in range(1, 4)]
+from dashboard.metrics import (
+    stage15_ablation_rows,
+    stage15_control_rows,
+    stage15_model_rows,
+)
 
 
 st.set_page_config(page_title="Multi-Zone Cooling Research Dashboard", layout="wide")
@@ -28,12 +33,26 @@ with telemetry_tab:
         st.info("Upload a generated experiment CSV to inspect temperatures, fan telemetry and fault flags.")
     else:
         frame = pd.read_csv(uploaded)
-        available_zones = [column for column in ZONE_COLUMNS if column in frame.columns]
-        available_pwm = [column for column in FAN_PWM_COLUMNS if column in frame.columns]
-        available_rpm = [column for column in FAN_RPM_COLUMNS if column in frame.columns]
+        telemetry = telemetry_series_columns(frame)
+        available_zones = telemetry["zones"]
+        available_pwm = telemetry["pwm"]
+        available_rpm = telemetry["rpm"]
+        if telemetry["invalid"]:
+            st.warning(
+                "These telemetry columns contain no usable numeric values and were skipped: "
+                + ", ".join(telemetry["invalid"])
+            )
+        numeric_columns = available_zones + available_pwm + available_rpm
+        frame, coerced_invalid = coerce_telemetry_numeric(frame, numeric_columns)
+        if coerced_invalid:
+            details = ", ".join(
+                f"{column} ({count} invalid samples)"
+                for column, count in coerced_invalid.items()
+            )
+            st.warning("Non-numeric samples were treated as missing values: " + details)
 
         if not available_zones:
-            st.error("The CSV must contain at least one temperature_zone_N column.")
+            st.error("The CSV must contain at least one numeric temperature_zone_N column.")
         else:
             time_column = "timestamp" if "timestamp" in frame.columns else None
             left, middle, right = st.columns(3)
@@ -45,15 +64,43 @@ with telemetry_tab:
                 fault_count = int((frame["fault_status"] != 0).sum()) if "fault_status" in frame else 0
                 st.metric("Fault samples", f"{fault_count:,}")
 
-            st.subheader("Zone temperatures")
-            temperature_view = frame.set_index(time_column)[available_zones] if time_column else frame[available_zones]
-            st.line_chart(temperature_view)
+            st.subheader("Multi-zone temperatures")
+            selected_zones = st.multiselect(
+                "Temperature zones to compare", available_zones,
+                default=available_zones, key="telemetry_zones",
+            )
+            if selected_zones:
+                temperature_view = frame.set_index(time_column)[selected_zones] if time_column else frame[selected_zones]
+                st.line_chart(temperature_view)
+            else:
+                st.info("Select at least one zone to display its temperature trace.")
 
             if available_pwm or available_rpm:
-                st.subheader("Fan telemetry")
-                fan_columns = available_pwm + available_rpm
-                fan_view = frame.set_index(time_column)[fan_columns] if time_column else frame[fan_columns]
-                st.line_chart(fan_view)
+                st.subheader("Fan command and response")
+                fan_numbers = sorted({int(column.split("_")[1]) for column in available_pwm + available_rpm})
+                selected_fan = st.selectbox(
+                    "Fan", fan_numbers, format_func=lambda value: f"Fan {value}",
+                    key="telemetry_fan",
+                )
+                fan_view = fan_control_series(frame, selected_fan)
+                if not fan_view.empty:
+                    if time_column:
+                        fan_view.index = frame[time_column]
+                        fan_view.index.name = "timestamp"
+                    command_column = f"fan_{selected_fan}_pwm"
+                    response_column = f"fan_{selected_fan}_rpm"
+                    left, right = st.columns(2)
+                    if command_column in fan_view:
+                        with left:
+                            st.caption("Commanded PWM (%)")
+                            st.line_chart(fan_view[[command_column]])
+                    if response_column in fan_view:
+                        with right:
+                            st.caption("Measured fan speed (RPM)")
+                            st.line_chart(fan_view[[response_column]])
+                    if command_column in fan_view and response_column in fan_view:
+                        st.caption("Aligned command/response samples")
+                        st.dataframe(fan_view, use_container_width=True)
 
             prediction_columns = [
                 column for column in frame.columns
@@ -240,6 +287,76 @@ with research_tab:
                 })
             st.dataframe(pd.DataFrame(model_rows), use_container_width=True)
             st.json(metrics.get("seed_results", []))
+        elif "model_benchmark_numeric_summary" in metrics and "closed_loop_numeric_summary" in metrics:
+            st.markdown("### Final multi-seed evaluation")
+            config = metrics.get("experiment", {})
+            st.caption(
+                f"Simulation-only · seeds={config.get('seeds', [])} · "
+                f"model runs/seed={config.get('runs_per_seed', 'n/a')} · "
+                f"steps/run={config.get('steps_per_run', 'n/a')}"
+            )
+
+            model_summary = metrics["model_benchmark_numeric_summary"]
+            st.subheader("Model prediction accuracy across seeds")
+            model_rows = stage15_model_rows(model_summary)
+            if model_rows:
+                model_frame = pd.DataFrame(model_rows)
+                st.bar_chart(model_frame.pivot(index="metric", columns="model", values="mean"))
+                st.caption("Across-seed variability (population standard deviation)")
+                st.bar_chart(
+                    model_frame.pivot(
+                        index="metric", columns="model", values="population_sd"
+                    )
+                )
+                st.dataframe(model_frame, use_container_width=True)
+
+            ablation_rows = stage15_ablation_rows(model_summary)
+            if ablation_rows:
+                st.subheader("Fan-lag ablation")
+                st.caption("Negative change means removing fan-lag features reduced MAE.")
+                ablation_frame = pd.DataFrame(ablation_rows).set_index("model")
+                st.bar_chart(ablation_frame[["MAE change without fan lags"]])
+                st.caption("Across-seed variability (population standard deviation)")
+                st.bar_chart(ablation_frame[["population_sd"]])
+                st.dataframe(ablation_frame, use_container_width=True)
+
+            st.subheader("Closed-loop policy comparison across seeds")
+            control_summary = metrics["closed_loop_numeric_summary"]
+            scenario_rows = stage15_control_rows(control_summary)
+            if scenario_rows:
+                control_frame = pd.DataFrame(scenario_rows)
+                metric_labels = {
+                    "mean_maximum_temperature_degC": "Maximum temperature (°C)",
+                    "mean_temperature_violation_steps": "Temperature violation steps",
+                    "mean_fan_energy_proxy": "Fan-energy proxy",
+                }
+                selected_metric = st.selectbox(
+                    "Closed-loop graph metric",
+                    options=list(metric_labels),
+                    format_func=lambda value: metric_labels[value],
+                    key="stage15_control_metric",
+                )
+                selected_stat = st.selectbox(
+                    "Statistic to plot",
+                    options=["mean", "population_sd"],
+                    format_func=lambda value: (
+                        "Mean across seeds" if value == "mean"
+                        else "Population standard deviation across seeds"
+                    ),
+                    key="stage15_control_statistic",
+                )
+                selected_frame = control_frame[
+                    control_frame["metric"] == selected_metric
+                ]
+                st.bar_chart(
+                    selected_frame.pivot(
+                        index="scenario", columns="policy", values=selected_stat
+                    )
+                )
+                st.dataframe(selected_frame, use_container_width=True)
+
+            st.subheader("Evidence limitations")
+            st.write(metrics.get("limitations", []))
         else:
             st.error("Unrecognized metrics JSON structure.")
         with st.expander("Raw metrics JSON"):

@@ -4,14 +4,12 @@ on:
   pull_request:
     branches: ["development/15-stage-roadmap"]
     paths:
-      - "src/analyze_stage1.py"
-      - "src/run_fan_lag_study.py"
-      - "tests/test_fan_lag_study.py"
-      - "dashboard/app.py"
-      - "reports/stage1_evaluation_report.md"
-      - "tests/test_analyze_stage1.py"
+      - "src/generate_research_report.py"
       - "src/run_research_evaluation.py"
       - "src/run_seed_sweep.py"
+      - "tests/**"
+      - "dashboard/app.py"
+      - "reports/stage1_evaluation_report.md"
       - ".github/workflows/stage1-diagnostics.yml"
 
 permissions:
@@ -32,41 +30,29 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest
+          python -m pip install -r requirements.txt -r requirements-dashboard.txt pytest
       - name: Compile source and tests
         run: python -m compileall -q src tests
       - name: Run complete test suite
         run: python -m pytest -q
-      - name: Generate two-seed smoke benchmark
+      - name: Generate two-seed reproducibility smoke benchmark
         run: |
           python src/run_seed_sweep.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/stage1_ci_smoke
-      - name: Generate consolidated residual diagnostics
+      - name: Generate consolidated research report
         run: |
-          python src/analyze_stage1.py \
-            --input data/experiments/stage1_ci_smoke \
-            --out data/experiments/stage1_ci_smoke/diagnostics
-      - name: Run multi-lag fan ablation smoke study
+          python src/generate_research_report.py \
+            --input data/experiments/stage1_ci_smoke/seed_1101/benchmark_metrics.json \
+            --out data/experiments/stage1_ci_smoke/research_report.md
+      - name: Verify supported report outputs
         run: |
-          python src/run_fan_lag_study.py --seeds 1101 1102 --runs 12 --steps 40 --out data/experiments/fan_lag_ci_smoke
-      - name: Run full three-seed fan-lag research study
-        run: |
-          python src/run_fan_lag_study.py --seeds 2026 2027 2028 --runs 50 --steps 500 --out data/experiments/fan_lag_full
-      - name: Verify report outputs
-        run: |
-          test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_diagnostics.json
-          test -s data/experiments/stage1_ci_smoke/diagnostics/stage1_evaluation_report.md
-          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.json
-          test -s data/experiments/fan_lag_ci_smoke/fan_lag_study.md
-          test -s data/experiments/fan_lag_full/fan_lag_study.json
-          test -s data/experiments/fan_lag_full/fan_lag_study.md
+          test -s data/experiments/stage1_ci_smoke/seed_sweep_summary.json
+          test -s data/experiments/stage1_ci_smoke/research_report.md
+          grep -q "synthetic simulation only" data/experiments/stage1_ci_smoke/research_report.md
       - name: Upload diagnostic smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: stage1-diagnostics-smoke-${{ github.run_id }}
-          path: |
-            data/experiments/stage1_ci_smoke/diagnostics/
-            data/experiments/fan_lag_ci_smoke/
-            data/experiments/fan_lag_full/
+          path: data/experiments/stage1_ci_smoke/
           if-no-files-found: warn
           retention-days: 14
