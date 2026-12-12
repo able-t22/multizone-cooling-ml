@@ -103,3 +103,19 @@ python src/generate_research_report.py
 
 The report generator formats recorded results only; it does not invent missing
 metrics or turn simulation findings into hardware claims.
+
+
+## Closed-loop evaluation entry point
+
+`python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4`
+
+This runs fixed-policy versus MPC simulations in normal operation and each
+single-fan outage, using a predictor trained on separate generated runs. It
+records actual simulated temperature-limit violations, maximum temperatures,
+fan-energy proxy, fallback usage and tachometer fault-detection timing. The
+temperature limit is an explicit synthetic experiment setting, not a real
+equipment limit. The experiment assumes known workload over the MPC horizon
+and uses an additive residual-based uncertainty margin heuristic.
+
+The unit test exercises a small version of this pipeline. A full multi-seed run
+and analysis of whether MPC improves safety/energy trade-offs remains required.
