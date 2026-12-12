@@ -26,9 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      RUNS: ${{ inputs.runs || '50' }}
-      STEPS: ${{ inputs.steps || '500' }}
-      SEEDS: ${{ inputs.seeds || '2026 2027 2028' }}
+      RUNS: ${{ github.event.inputs.runs || '50' }}
+      STEPS: ${{ github.event.inputs.steps || '500' }}
+      SEEDS: ${{ github.event.inputs.seeds || '2026 2027 2028' }}
     steps:
       - uses: actions/checkout@v4
         with:
