@@ -36,3 +36,17 @@ def fan_control_series(frame, fan_number):
         result.index = frame["timestamp"]
         result.index.name = "timestamp"
     return result
+
+
+def coerce_telemetry_numeric(frame, columns):
+    """Return a copy with selected telemetry columns numeric and invalid counts."""
+    result = frame.copy()
+    invalid_counts = {}
+    for column in columns:
+        original = result[column]
+        converted = pd.to_numeric(original, errors="coerce")
+        invalid_count = int((original.notna() & converted.isna()).sum())
+        if invalid_count:
+            invalid_counts[column] = invalid_count
+        result[column] = converted
+    return result, invalid_counts
