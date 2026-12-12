@@ -1,0 +1,33 @@
+name: Stage 13 partial cooling degradation detection
+on:
+  push:
+    branches: [research/stage13-partial-cooling-degradation-detection]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_partial_degradation_study.py"
+      - "tests/test_partial_degradation_study.py"
+      - ".github/workflows/stage13-partial-degradation.yml"
+      - "src/thermal_sim.py"
+      - "src/tachometer.py"
+jobs:
+  partial-degradation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_partial_degradation_study.py --seeds 2026 2027 --training-runs 4 --training-steps 30 --test-steps 35 --onset 15 --persistence 2 --out data/experiments/stage13_smoke
+      - run: python src/run_partial_degradation_study.py --seeds 2026 2027 2028 2029 2030 --training-runs 12 --training-steps 250 --test-steps 350 --onset 150 --persistence 5 --out data/experiments/stage13_full
+      - run: test -s data/experiments/stage13_full/partial_degradation_metrics.json
+      - run: test -s data/experiments/stage13_full/partial_degradation_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage13-partial-cooling-degradation
+          path: data/experiments/stage13_full/
+          if-no-files-found: error
