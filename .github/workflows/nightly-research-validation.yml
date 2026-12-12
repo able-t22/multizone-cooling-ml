@@ -6,7 +6,7 @@ on:
     paths:
       - ".github/workflows/nightly-research-validation.yml"
   schedule:
-    - cron: "30 0 * * *"
+    - cron: "30 4 * * *"
   workflow_dispatch:
 
 permissions:
