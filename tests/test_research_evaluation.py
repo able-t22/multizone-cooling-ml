@@ -15,6 +15,8 @@ def test_runwise_benchmark_writes_reproducible_manifest_and_dataset(tmp_path):
     dataset_path = tmp_path / "benchmark_dataset.csv"
     assert metrics_path.exists()
     assert dataset_path.exists()
+    assert (tmp_path / "plots" / "ridge_prediction_parity.png").exists()
+    assert (tmp_path / "plots" / "ridge_residual_distribution.png").exists()
 
     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
