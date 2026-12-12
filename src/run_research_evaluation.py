@@ -168,7 +168,7 @@ def _recursive_horizon_metrics(
             forecast = recursive_forecast(
                 predictor,
                 x_run[start],
-                x_run[start + 1:start + max_horizon + 1],
+                x_run[start:start + max_horizon],
                 state_feature_indices=[0, 1, 2],
             )
             forecast_origins += 1
