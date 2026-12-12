@@ -234,7 +234,7 @@ def run_probe_safety_evaluation(
     training_steps: int = 500,
     simulation_steps: int = 150,
     horizon: int = 4,
-    temperature_limit: float = 45.0,
+    temperature_limit: float = 40.0,
     engineering_margin: float = 1.0,
     minimum_headroom: float = 0.0,
     probe_increment: float = 10.0,
@@ -391,7 +391,7 @@ def main() -> None:
     parser.add_argument("--training-steps", type=int, default=500)
     parser.add_argument("--simulation-steps", type=int, default=150)
     parser.add_argument("--horizon", type=int, default=4)
-    parser.add_argument("--temperature-limit", type=float, default=45.0)
+    parser.add_argument("--temperature-limit", type=float, default=40.0)
     parser.add_argument("--engineering-margin", type=float, default=1.0)
     parser.add_argument("--minimum-headroom", type=float, default=0.0)
     parser.add_argument("--probe-increment", type=float, default=10.0)
