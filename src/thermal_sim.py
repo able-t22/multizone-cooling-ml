@@ -40,6 +40,12 @@ class ThermalSimulator:
         self.fault_status = 0
         self.t = 0
 
+    def measure_temperatures(self):
+        """Return the current sensor observation without exposing plant state."""
+        return self.temp + self.rng.normal(
+            0.0, self.cfg.sensor_noise_std, size=self.cfg.n_zones
+        )
+
     def step(self, pwm, heat_load):
         pwm = np.clip(np.asarray(pwm, dtype=float), 0.0, 100.0)
         heat_load = np.clip(np.asarray(heat_load, dtype=float), 0.0, 1.5)
@@ -62,8 +68,7 @@ class ThermalSimulator:
         dtemp = heating - natural_loss - fan_cooling
         self.temp = self.temp + self.cfg.dt * dtemp
 
-        measured = self.temp + self.rng.normal(
-            0.0, self.cfg.sensor_noise_std, size=3)
+        measured = self.measure_temperatures()
         fan_power = float(np.sum(0.8 + 7.0 * normalized_rpm**3))
         row = {
             "timestamp": self.t * self.cfg.dt,
