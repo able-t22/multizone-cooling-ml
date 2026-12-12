@@ -68,3 +68,8 @@ Negative change means MAE decreased slightly after removing fan-lag features. Th
 - Benchmark commit: `63ecebbe2f92f7e0368c9ccdff378957aa4ed467`
 - Seeds: `2026`, `2027`, `2028`
 - Runs per seed: `50`; steps per run: `500`
+
+
+## Follow-on fan-history experiment
+
+A separate reproducible study has been added in `src/run_fan_lag_study.py`. It compares no fan telemetry, current RPM, individual history offsets (1, 2, 4 and 8 samples), and a combined history feature set. All configurations share the same common aligned samples and run-wise partitions; preprocessing is fitted on training runs only. The full three-seed run is pending automated validation, so no results from this follow-on experiment are included in the Stage 1 conclusions above.
