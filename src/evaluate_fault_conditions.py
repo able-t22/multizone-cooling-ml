@@ -33,8 +33,14 @@ def get_metrics(actual, predicted):
     }
 
 
+def format_metric(value):
+    """Format a metric while preserving empty-subset N/A values."""
+    return "N/A" if value is None else f"{value:.6f}"
+
+
 def evaluate_subset(actual, predictions):
     """Evaluate three predictors for all three temperature zones."""
+
 
     result = {}
 
@@ -223,8 +229,8 @@ def main():
 
                 print(
                     f"{method:22s} "
-                    f"MAE={scores['MAE']:.6f} "
-                    f"RMSE={scores['RMSE']:.6f} "
+                    f"MAE={format_metric(scores['MAE'])} "
+                    f"RMSE={format_metric(scores['RMSE'])} "
                     f"N={scores['count']}"
                 )
 
