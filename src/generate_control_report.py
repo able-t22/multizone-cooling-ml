@@ -26,6 +26,7 @@ def render_control_report(metrics: dict[str, Any]) -> str:
         f"- Simulation steps: {experiment.get('simulation_steps', 'not recorded')}",
         f"- MPC horizon: {experiment.get('horizon', 'not recorded')}",
         f"- Synthetic temperature limit: {experiment.get('temperature_limit_degC', 'not recorded')} °C",
+        f"- Sensor-noise standard deviation: {experiment.get('simulator_config', {}).get('sensor_noise_std', 'not recorded')} °C",
         "",
         "## Results by scenario",
         "",
