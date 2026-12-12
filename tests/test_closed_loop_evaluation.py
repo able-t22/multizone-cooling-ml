@@ -63,3 +63,39 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
         "held constant over the MPC horizon" in item
         for item in result["limitations"]
     )
+
+
+
+def test_mpc_rollout_uses_sensor_temperature_not_hidden_plant_temperature():
+    import numpy as np
+    from sklearn.preprocessing import StandardScaler
+
+    from run_closed_loop_evaluation import _rollout_model
+    from thermal_sim import ThermalSimulator
+
+    class ZeroDeltaModel:
+        def predict(self, features):
+            return np.zeros((len(features), 3), dtype=float)
+
+    first = ThermalSimulator(seed=404)
+    second = ThermalSimulator(seed=404)
+    second.temp = second.temp + 12.0
+    scaler = StandardScaler().fit(np.zeros((2, 13)))
+    observed = np.array([29.0, 30.0, 31.0])
+    common = {
+        "scaler": scaler,
+        "model": ZeroDeltaModel(),
+        "heat": np.array([0.5, 0.6, 0.7]),
+        "faulted_fans": np.array([False, False, False]),
+        "observed_temperature": observed,
+        "horizon": 3,
+    }
+
+    first_prediction = _rollout_model(
+        np.full((3, 3), 50.0), simulator=first, **common
+    )
+    second_prediction = _rollout_model(
+        np.full((3, 3), 50.0), simulator=second, **common
+    )
+
+    np.testing.assert_array_equal(first_prediction, second_prediction)
