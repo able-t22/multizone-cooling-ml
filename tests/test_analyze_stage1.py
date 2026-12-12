@@ -1,7 +1,13 @@
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from analyze_stage1 import _validate_partitions, summarize_residuals
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from analyze_stage1 import _validate_partitions, summarize_residuals  # noqa: E402
 
 
 def test_residual_summary_reports_bias_and_tail_error():
