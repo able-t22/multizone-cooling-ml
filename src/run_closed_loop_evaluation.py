@@ -400,7 +400,8 @@ def run_closed_loop_evaluation(
         "per_run_results": all_results,
         "limitations": [
             "The predictor is trained and evaluated on the same synthetic simulator family.",
-            "Online RLS updates are accepted only when prediction MAE on a fixed, run-disjoint calibration set remains within the configured tolerance of its pre-update baseline; this is an accuracy guard, not a thermal safety proof.",
+            "Online RLS updates are accepted only when prediction MAE on a fixed, run-disjoint validation set remains within the configured tolerance of its pre-update baseline; this is an accuracy guard, not a thermal safety proof.",
+            "The online RLS point predictor uses fixed uncertainty margins calibrated from the frozen Ridge predictor; uncertainty is not recalibrated after online model updates."
             "The online update uses the previous observation row only after the next observation arrives, so it cannot use the current transition target before prediction.",
             "The online update acceptance set is a separate run-wise partition from both model training and uncertainty calibration; repeated validation can still overfit this fixed partition.",
             "The current workload is held constant over the MPC horizon; within-horizon workload transitions are not forecast.",
