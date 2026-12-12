@@ -1,0 +1,46 @@
+# Multi-Zone Cooling ML — 15-stage roadmap
+
+This roadmap is the acceptance plan for the research prototype. A stage is complete
+only when its implementation, tests, reproducible evidence, and limitations are
+documented. Synthetic simulation results must never be described as hardware
+validation.
+
+| Stage | Workstream | Minimum completion evidence |
+|---:|---|---|
+| 1 | Baseline/model evaluation | Run-wise holdout metrics, residual plots, saved evaluation manifest |
+| 2 | Thermal simulator refinement | Configurable zones/fans, heat loads, ambient conditions, coupling and faults; invariant tests |
+| 3 | Multi-output online RLS | NumPy implementation, numerical-stability tests, batch/offline comparison |
+| 4 | Fan-specific delays | Identified per-fan response delays and delayed-input tests |
+| 5 | Multi-step prediction | Recursive or state-space horizon predictions with horizon-wise metrics |
+| 6 | Prediction uncertainty | Calibrated residual/variance estimates and coverage evaluation |
+| 7 | Thermal headroom | Explicit limits, uncertainty margin and per-zone headroom tests |
+| 8 | Safety-gated fan probing | Candidate probes rejected when predicted upper bounds violate safety constraints |
+| 9 | N−1 validation | Each single-fan outage evaluated for safety and recovery feasibility |
+| 10 | Tachometer monitoring | Command/RPM mismatch detection, debounce and fault-state tests |
+| 11 | Transactional RLS | Candidate update, validation, commit/rollback and state-integrity tests |
+| 12 | Model Predictive Control | Constrained optimization, fallback controller and feasibility tests |
+| 13 | System integration | End-to-end simulator → estimator → safety gate → controller loop |
+| 14 | Interactive dashboard | Live telemetry, predictions, uncertainty, faults and controller decisions |
+| 15 | Final evaluation/ablations | Reproducible comparisons, ablations, limitations and final report |
+
+## Research and safety rules
+
+- Keep the offline Ridge baseline available as a comparison model.
+- Split evaluation data by independent run, never by randomly shuffled time rows.
+- Fit preprocessing and calibration only on training/calibration partitions.
+- Record random seeds, simulator configuration, dataset version and code revision.
+- Do not silently discard failed runs or difficult operating conditions.
+- Treat safety limits as explicit configuration inputs; do not invent universal
+  temperature limits for real hardware.
+- The simulator is a development plant, not proof of physical safety or performance.
+- Any real-hardware deployment requires independent engineering review, validated
+  sensors/actuators, fail-safe controls and hardware-in-the-loop testing.
+
+## Completion policy
+
+For every stage, retain:
+1. implementation and unit/integration tests;
+2. a command or script that reproduces the experiment;
+3. machine-readable metrics and configuration/manifest;
+4. plots where they improve interpretation;
+5. a short interpretation covering failure cases and limitations.
