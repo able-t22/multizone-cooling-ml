@@ -1,6 +1,11 @@
 import subprocess
+import sys
+from pathlib import Path
 
-from src.run_final_evaluation import _git_revision
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from run_final_evaluation import _git_revision  # noqa: E402
 
 
 def test_git_revision_returns_checked_out_commit(monkeypatch):
