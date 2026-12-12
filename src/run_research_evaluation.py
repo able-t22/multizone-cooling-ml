@@ -15,6 +15,9 @@ import os
 from pathlib import Path
 from typing import Any
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
@@ -231,11 +234,41 @@ def run_benchmark(
     destination.mkdir(parents=True, exist_ok=True)
     json_path = destination / "benchmark_metrics.json"
     csv_path = destination / "benchmark_dataset.csv"
+    plots_dir = destination / "plots"
+    plots_dir.mkdir(parents=True, exist_ok=True)
+    parity_path = plots_dir / "ridge_prediction_parity.png"
+    residual_path = plots_dir / "ridge_residual_distribution.png"
     frame.to_csv(csv_path, index=False)
-    json_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+    fig, axes = plt.subplots(1, len(TARGETS), figsize=(15, 4))
+    for index, axis in enumerate(np.atleast_1d(axes)):
+        axis.scatter(y_test[:, index], ridge_prediction[:, index], s=8, alpha=0.35)
+        low = float(min(y_test[:, index].min(), ridge_prediction[:, index].min()))
+        high = float(max(y_test[:, index].max(), ridge_prediction[:, index].max()))
+        axis.plot([low, high], [low, high], linestyle="--")
+        axis.set_title(f"Zone {index + 1}")
+        axis.set_xlabel("Actual ΔT (°C/step)")
+        axis.set_ylabel("Predicted ΔT (°C/step)")
+    fig.tight_layout()
+    fig.savefig(parity_path, dpi=150)
+    plt.close(fig)
+
+    residuals = y_test - ridge_prediction
+    fig, axis = plt.subplots(figsize=(8, 4))
+    for index in range(len(TARGETS)):
+        axis.hist(residuals[:, index], bins=35, alpha=0.45, label=f"Zone {index + 1}")
+    axis.set_xlabel("Prediction residual (°C/step)")
+    axis.set_ylabel("Samples")
+    axis.legend()
+    fig.tight_layout()
+    fig.savefig(residual_path, dpi=150)
+    plt.close(fig)
+
     result["artifacts"] = {
         "metrics_json": str(json_path),
         "dataset_csv": str(csv_path),
+        "prediction_parity_plot": str(parity_path),
+        "residual_distribution_plot": str(residual_path),
     }
     # Rewrite once so artifact paths are included in the manifest.
     json_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
