@@ -1,5 +1,7 @@
 """Pure helpers for validating and selecting simulation telemetry series."""
 
+import pandas as pd
+
 ZONE_COLUMNS = [f"temperature_zone_{i}" for i in range(1, 4)]
 FAN_PWM_COLUMNS = [f"fan_{i}_pwm" for i in range(1, 4)]
 FAN_RPM_COLUMNS = [f"fan_{i}_rpm" for i in range(1, 4)]
@@ -12,7 +14,7 @@ def telemetry_series_columns(frame):
     numeric = []
     invalid = []
     for column in available:
-        converted = __import__("pandas").to_numeric(frame[column], errors="coerce")
+        converted = pd.to_numeric(frame[column], errors="coerce")
         if frame[column].notna().any() and converted.notna().sum() == 0:
             invalid.append(column)
         else:
