@@ -202,8 +202,11 @@ samples in otherwise numeric series counted and converted to missing values. The
 fan-lag ablation, and closed-loop policy comparison graphs. Focused unit tests
 cover telemetry selection/validation and Stage 15 chart transformations; a
 headless Streamlit startup test covers application launch. The Stage 1 CI
-workflow has passed these dashboard tests on commit `c175dbe1`; subsequent visualisation and mixed-sample handling changes are awaiting their
-own CI confirmation.
+workflow has passed these dashboard tests on commit `c175dbe1`; the subsequent visualisation and mixed-sample handling changes initially
+exposed malformed import-line escaping during CI compilation. That syntax issue
+was corrected in commit `6d55f7f`; the new full test and Stage 15 workflows are
+running against that corrected commit. Do not count the earlier failed runs as
+validation.
 
 Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
 in `reports/stage15_final_evaluation_interpretation.md`, with synthetic-only
