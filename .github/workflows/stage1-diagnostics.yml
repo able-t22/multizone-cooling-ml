@@ -5,6 +5,8 @@ on:
     branches: ["development/15-stage-roadmap"]
     paths:
       - "src/analyze_stage1.py"
+      - "dashboard/app.py"
+      - "reports/stage1_evaluation_report.md"
       - "tests/test_analyze_stage1.py"
       - "src/run_research_evaluation.py"
       - "src/run_seed_sweep.py"
