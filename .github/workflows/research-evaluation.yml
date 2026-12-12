@@ -78,13 +78,13 @@ jobs:
           done
       - name: Compare fixed, frozen-MPC, online-RLS-MPC and N-1 scenarios
         run: |
-          python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --out data/experiments/scheduled_research/closed_loop
+          python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --sensor-noise-std 0.12 --out data/experiments/scheduled_research/closed_loop
       - name: Evaluate uncertainty-aware fan probing in normal and N-1 scenarios
         run: |
           python src/run_probe_safety_evaluation.py \
             --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" \
             --simulation-steps 150 --horizon 4 --temperature-limit 40 \
-            --out data/experiments/scheduled_research/probe_safety
+            --sensor-noise-std 0.12 --out data/experiments/scheduled_research/probe_safety
       - name: Generate fan probe safety report
         run: |
           python src/generate_probe_safety_report.py \
