@@ -53,6 +53,21 @@ def _probe_sequences(
     return sequences
 
 
+def _eligible_probe_order(
+    faulted_fans: np.ndarray,
+    step: int,
+) -> list[int]:
+    """Return healthy single-fan probes in a rotating order, then baseline."""
+    faulted = np.asarray(faulted_fans, dtype=bool)
+    if faulted.shape != (3,):
+        raise ValueError("faulted_fans must contain three flags")
+    healthy = [index for index in range(3) if not faulted[index]]
+    if healthy:
+        offset = int(step) % len(healthy)
+        healthy = healthy[offset:] + healthy[:offset]
+    return [index + 1 for index in healthy] + [0]
+
+
 def _score_counterfactual(
     simulator: ThermalSimulator,
     sequence: np.ndarray,
@@ -102,6 +117,7 @@ def _run_probe_scenario(
 
     trace: list[dict[str, Any]] = []
     rejected_candidates = 0
+    faulted_probe_candidates_skipped = 0
     selected_probes = 0
     unsafe_accepted_probes = 0
     no_safe_candidate_steps = 0
@@ -136,11 +152,14 @@ def _run_probe_scenario(
             limits,
             minimum_headroom=minimum_headroom,
         )
-        rejected_candidates += sum(not safe for safe in decision.safe_candidates)
+        order = _eligible_probe_order(faulted, step)
+        rejected_candidates += sum(
+            not decision.safe_candidates[index] for index in order
+        )
+        faulted_probe_candidates_skipped += int(np.sum(faulted))
 
-        # Prefer a safe single-fan probe, rotating the fan order to avoid
-        # permanently favoring fan 1. The unperturbed baseline is last.
-        order = [1 + ((step + offset) % 3) for offset in range(3)] + [0]
+        # Prefer a safe probe on a tachometer-healthy fan. The unperturbed
+        # baseline remains eligible and is considered last.
         selected_index = next(
             (index for index in order if decision.safe_candidates[index]),
             None,
@@ -283,6 +302,9 @@ def run_probe_safety_evaluation(
             "runs": len(subset),
             "mean_selected_probes": float(np.mean([r["selected_probes"] for r in subset])),
             "mean_rejected_candidate_count": float(np.mean([r["rejected_candidate_count"] for r in subset])),
+            "mean_faulted_probe_candidates_skipped": float(
+                np.mean([r["faulted_probe_candidates_skipped"] for r in subset])
+            ),
             "mean_no_safe_candidate_steps": float(np.mean([r["no_safe_candidate_steps"] for r in subset])),
             "mean_unsafe_accepted_probes": float(np.mean([r["unsafe_accepted_probes"] for r in subset])),
             "unsafe_accepted_probe_rate": float(
