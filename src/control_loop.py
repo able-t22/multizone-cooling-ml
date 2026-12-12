@@ -35,7 +35,7 @@ class SafetyAwareCoolingController:
         measured_rpm: ArrayLike,
         candidate_sequences: ArrayLike,
         *,
-        rollout: Callable[[NDArray[np.float64]], ArrayLike],
+        rollout: Callable[[NDArray[np.float64], NDArray[np.bool_]], ArrayLike],
         temperature_limits: ArrayLike,
         target_temperatures: ArrayLike,
         fallback_sequence: ArrayLike,
@@ -65,7 +65,7 @@ class SafetyAwareCoolingController:
 
         mpc_result = select_mpc_sequence(
             candidates,
-            rollout=rollout,
+            rollout=lambda sequence: rollout(sequence, faulted.copy()),
             temperature_limits=temperature_limits,
             target_temperatures=target_temperatures,
             fallback_sequence=fallback,
