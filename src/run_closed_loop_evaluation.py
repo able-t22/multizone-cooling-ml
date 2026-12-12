@@ -8,6 +8,9 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import os
+import platform
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -387,6 +390,32 @@ def run_closed_loop_evaluation(
             "temperature_limit_degC": float(temperature_limit),
             "temperature_limit_scope": "synthetic benchmark assumption only; not a hardware safety limit",
             "simulator_only": True,
+            "code_revision": os.environ.get("GITHUB_SHA", "not_recorded"),
+            "python_version": platform.python_version(),
+            "numpy_version": np.__version__,
+            "pandas_version": pd.__version__,
+            "scikit_learn_version": __import__("sklearn").__version__,
+            "simulator_config": asdict(SimConfig(sensor_noise_std=0.0)),
+            "training_seed_derivation": "run seed = base seed + run_id",
+            "simulation_seed_derivation": "simulation seed = base seed + 10000; workload seed = simulation seed + 5000",
+            "controller_config": {
+                "candidate_fan_pwm_levels": [0.0, 35.0, 60.0, 85.0],
+                "energy_weight": 0.02,
+                "smoothness_weight": 0.001,
+                "tachometer_fault_debounce": 3,
+                "tachometer_recovery_debounce": 5,
+                "fallback_pwm": 100.0,
+                "emergency_override": "100% PWM on non-faulted fans when MPC returns no safe action",
+            },
+            "model_config": {
+                "ridge_alpha": 1.0,
+                "online_rls_forgetting_factor": 0.995,
+                "online_rls_delta": 1000.0,
+                "online_validation_max_relative_degradation": 0.02,
+                "online_validation_absolute_tolerance": 1e-5,
+                "uncertainty_calibration_coverage": 0.95,
+                "uncertainty_source": "frozen Ridge residual calibration; not updated after online RLS changes",
+            },
             "runwise_split": {
                 "training_run_ids": sorted(int(v) for v in train.run_id.unique()),
                 "uncertainty_calibration_run_ids": sorted(
