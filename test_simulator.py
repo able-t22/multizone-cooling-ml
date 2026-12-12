@@ -1,5 +1,5 @@
 
-from src.thermal_sim import ThermalSimulator, SimConfig
+from src.thermal_sim_advanced import ThermalSimulator, SimConfig
 
 config = SimConfig(seed=42)
 
