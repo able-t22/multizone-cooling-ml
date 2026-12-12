@@ -272,6 +272,22 @@ def run_closed_loop_evaluation(
                 "mean_fallback_steps": float(np.mean([r["fallback_steps"] for r in rows])),
                 "mean_no_safe_action_steps": float(np.mean([r["no_safe_action_steps"] for r in rows])),
             }
+        fixed_metrics = grouped[scenario]["fixed"]
+        mpc_metrics = grouped[scenario]["mpc"]
+        mpc_metrics["change_vs_fixed"] = {
+            "maximum_temperature_degC": (
+                mpc_metrics["mean_maximum_temperature_degC"]
+                - fixed_metrics["mean_maximum_temperature_degC"]
+            ),
+            "temperature_violation_steps": (
+                mpc_metrics["mean_temperature_violation_steps"]
+                - fixed_metrics["mean_temperature_violation_steps"]
+            ),
+            "fan_energy_proxy": (
+                mpc_metrics["mean_fan_energy_proxy"]
+                - fixed_metrics["mean_fan_energy_proxy"]
+            ),
+        }
 
     result = {
         "experiment": {
