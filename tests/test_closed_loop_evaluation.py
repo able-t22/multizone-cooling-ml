@@ -23,6 +23,10 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
     assert path.exists()
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
+    assert saved["experiment"]["code_revision"]
+    assert saved["experiment"]["python_version"]
+    assert saved["experiment"]["simulator_config"]["sensor_noise_std"] == 0.0
+    assert saved["experiment"]["model_config"]["online_rls_forgetting_factor"] == 0.995
     assert set(saved["scenario_summary"]) == {
         "normal", "fan_1_failed", "fan_2_failed", "fan_3_failed"
     }
