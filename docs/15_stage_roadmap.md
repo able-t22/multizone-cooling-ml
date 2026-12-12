@@ -197,35 +197,32 @@ limitations remain documented so simulation findings are not misrepresented.
 Stage 14 is implemented for this scope as a Streamlit dashboard that replays
 generated CSV telemetry and visualizes uploaded experiment JSON. The telemetry
 view supports selectable multi-zone temperature traces and per-fan command /
-response charts (PWM and RPM separated to preserve their units), with entirely non-numeric series reported and skipped, and isolated invalid
-samples in otherwise numeric series counted and converted to missing values. The research view includes model,
-fan-lag ablation, and closed-loop policy comparison graphs. Focused unit tests
-cover telemetry selection/validation and Stage 15 chart transformations; a
-headless Streamlit startup test covers application launch. The Stage 1 CI
-workflow has passed these dashboard tests on commit `c175dbe1`; the subsequent visualisation and mixed-sample handling changes initially
-exposed malformed import-line escaping during CI compilation. That syntax issue
-was corrected in commit `6d55f7f`; the new full test and Stage 15 workflows are
-running against that corrected commit. Do not count the earlier failed runs as
-validation.
+response charts (PWM and RPM separated to preserve their units), with entirely
+non-numeric series reported and skipped and isolated invalid samples counted
+and converted to missing values. The research view includes model accuracy,
+fan-lag ablation, closed-loop policy comparison, and across-seed population
+standard-deviation visualisations. Focused unit tests cover telemetry
+selection/validation and Stage 15 chart transformations; a headless Streamlit
+startup test covers application launch.
 
-Stage 15's five-seed final evaluation and closed-loop comparisons are recorded
-in `reports/stage15_final_evaluation_interpretation.md`, with synthetic-only
-scope and limitations. The final evaluation and Stage 1 diagnostics workflows
-both passed on validation commit `32cfb9446ca94729b6a1f6e544cef6b41bbe333f`
-(GitHub Actions runs `48992457978` and `48992458005`). The Stage 15 run
-verified source/dashboard compilation, dashboard dependencies, the complete
-test suite, the smoke evaluation, the five-seed final evaluation, report and
-manifest outputs, and artifact upload. The Stage 1 run verified compilation,
-the complete test suite, a two-seed reproducibility smoke benchmark, report
-generation, and artifact upload.
+The Stage 1 and Stage 15 workflows passed on commit
+`32cfb9446ca94729b6a1f6e544cef6b41bbe333f` (runs `48992458005` and
+`48992457978`). The dashboard visualisation commit `f988766` passed Stage 1
+(run `48994087730`); the Stage 15 workflow for that commit was still in
+progress at the time of the last audit. A subsequent documentation/provenance
+update and new Git-revision tests are being validated by fresh workflows.
+Do not count a workflow as passed until its conclusion is recorded as success.
 
-The dashboard's final multi-seed view also exposes population standard
-deviation charts for model and ablation metrics, and lets the reader switch
-closed-loop graphs between mean and population standard deviation. This is a
-presentation enhancement; it does not change the underlying experiment data.
+The final five-seed evaluation and its interpretation are documented in
+`reports/stage15_final_evaluation_interpretation.md`. The runner now captures
+the checked-out Git commit in the metrics JSON, experiment manifest and
+generated report, so a newly generated artifact can be traced to its source
+revision. The previous archived artifact did not contain this field; its
+workflow metadata identifies the commit used for that run. The README provides
+setup, evaluation and dashboard instructions, while `docs/demo_guide.md`
+provides a demonstration sequence and research handoff checklist.
 
-The subsequent dashboard chart enhancement is committed separately and must
-pass its own CI before it is considered validated. Remaining work is final
-integration and reproducibility review, dashboard evidence review, and
-preparation of the final research handoff. Hardware integration remains out of
-scope for this simulation-first project.
+Remaining acceptance work is limited to validating the latest provenance and
+documentation changes, auditing the newly generated final artifact and
+confirming the end-to-end handoff. Real hardware, HIL and sensor/actuator
+commissioning remain explicitly out of scope for this simulation-first project.
