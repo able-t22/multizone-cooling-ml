@@ -128,9 +128,12 @@ def _rollout_model(
     model: Any,
     heat: np.ndarray,
     faulted_fans: np.ndarray,
+    observed_temperature: np.ndarray,
     horizon: int,
 ) -> np.ndarray:
-    temperature = simulator.temp.copy()
+    temperature = np.asarray(observed_temperature, dtype=float).copy()
+    if temperature.shape != (3,) or not np.isfinite(temperature).all():
+        raise ValueError("observed_temperature must contain three finite zone readings")
     rpm = simulator.rpm.copy()
     previous_rpm = simulator.prev_rpm.copy()
     predictions = np.empty((horizon, 3), dtype=float)
@@ -209,6 +212,7 @@ def _run_policy(
     no_safe_action_steps = 0
     emergency_max_cooling_steps = 0
     fault_detected_at = None
+    observed_temperature = simulator.measure_temperatures()
 
     for step in range(steps):
         heat = workloads[step]
@@ -234,6 +238,7 @@ def _run_policy(
                 model=rollout_model,
                 heat=heat,
                 faulted_fans=faulted_fans,
+                observed_temperature=observed_temperature,
                 horizon=horizon,
             )
             decision = controller.step(
@@ -277,6 +282,9 @@ def _run_policy(
             # observation arrives. This update affects subsequent MPC decisions.
             adaptive_model.observe(prior_features, observed_delta)
         previous_observation = row
+        observed_temperature = np.asarray(
+            [row[column] for column in TEMPS], dtype=float
+        )
         previous_command = command.copy()
         temperature_history.append(simulator.temp.copy())
         power_history.append(row["fan_power"])
