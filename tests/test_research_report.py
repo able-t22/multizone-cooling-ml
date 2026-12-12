@@ -37,6 +37,9 @@ def test_report_includes_metrics_horizons_and_simulation_limitations():
         "recursive_horizon_metrics": {
             "ridge_full": {
                 "forecast_origins": 20,
+                "calibration_forecast_origins": 20,
+                "test_forecast_origins": 30,
+                "interval_nominal_coverage": 0.95,
                 "1": {
                     "mae_degC": 0.1,
                     "rmse_degC": 0.2,
@@ -44,6 +47,12 @@ def test_report_includes_metrics_horizons_and_simulation_limitations():
                     "uncertainty": {"empirical_coverage_mean": 0.9},
                 },
             }
+        },
+        "fan_delay_identification": {
+            "estimated_sample_delays": [2, 1, 0],
+            "runs_used": 3,
+            "aggregation": "per-run median",
+            "interpretation": "Exploratory only.",
         },
         "limitations": ["Synthetic simulator only."],
         "artifacts": {"dataset_csv": "dataset.csv"},
@@ -55,6 +64,8 @@ def test_report_includes_metrics_horizons_and_simulation_limitations():
     assert "0.010000" in report
     assert "Synthetic simulator only." in report
     assert "dataset.csv" in report
+    assert "Independent training runs used: 3" in report
+    assert "calibration_forecast_origins" not in report
 
 
 def test_report_rejects_incomplete_metrics():
