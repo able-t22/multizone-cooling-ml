@@ -83,3 +83,19 @@ def test_measure_temperatures_is_reproducible_and_does_not_mutate_plant_state():
     np.testing.assert_array_equal(measured_first, measured_second)
     np.testing.assert_array_equal(first.temp, state_before)
     assert measured_first.shape == (first.cfg.n_zones,)
+
+
+
+def test_simulator_config_rejects_unsupported_or_invalid_parameters():
+    import pytest
+
+    with pytest.raises(ValueError):
+        SimConfig(n_zones=4)
+    with pytest.raises(ValueError):
+        SimConfig(sensor_noise_std=-0.1)
+    with pytest.raises(ValueError):
+        SimConfig(dt=0.0)
+    with pytest.raises(ValueError):
+        SimConfig(ambient_min=30.0, ambient_max=20.0)
+    with pytest.raises(ValueError):
+        SimConfig(rpm_time_constant=0.0)
