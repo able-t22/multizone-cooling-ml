@@ -37,3 +37,5 @@ def test_runwise_benchmark_writes_reproducible_manifest_and_dataset(tmp_path):
     assert "recursive_horizon_metrics" in result
     assert "1" in result["recursive_horizon_metrics"]["ridge_full"]
     assert "10" in result["recursive_horizon_metrics"]["rls_full"]
+    assert "uncertainty" in result["recursive_horizon_metrics"]["ridge_full"]["10"]
+    assert result["recursive_horizon_metrics"]["ridge_full"]["10"]["uncertainty"]["calibration_samples"] > 0
