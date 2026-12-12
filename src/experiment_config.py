@@ -8,7 +8,7 @@ import json
 
 import numpy as np
 
-from src.thermal_sim import SimConfig
+from src.thermal_sim_advanced import SimConfig
 
 
 @dataclass
