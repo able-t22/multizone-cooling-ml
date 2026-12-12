@@ -1,0 +1,32 @@
+name: Stage 10 gradual drift detection
+on:
+  push:
+    branches: [research/stage10-gradual-drift-detection]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_gradual_drift_study.py"
+      - "tests/test_gradual_drift_study.py"
+      - ".github/workflows/stage10-gradual-drift-detection.yml"
+      - "src/online_rls.py"
+jobs:
+  gradual-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_gradual_drift_study.py --seeds 2026 --out data/experiments/gradual_drift_smoke
+      - run: python src/run_gradual_drift_study.py --seeds 2026 2027 2028 --out data/experiments/gradual_drift_full
+      - run: test -s data/experiments/gradual_drift_full/gradual_drift_metrics.json
+      - run: test -s data/experiments/gradual_drift_full/gradual_drift_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage10-gradual-drift-detection
+          path: data/experiments/gradual_drift_full/
+          if-no-files-found: error
