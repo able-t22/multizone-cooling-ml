@@ -45,7 +45,12 @@ class TransactionalRLS:
             fit_intercept=self.estimator.fit_intercept,
         )
         candidate.set_state(self.estimator.get_state())
-        candidate.partial_fit(X, y)
+        try:
+            candidate.partial_fit(X, y)
+        except FloatingPointError:
+            return UpdateResult(
+                False, self.estimator.samples_seen, "candidate_update_failed"
+            )
 
         if not (
             np.isfinite(candidate.get_state().coefficients).all()
