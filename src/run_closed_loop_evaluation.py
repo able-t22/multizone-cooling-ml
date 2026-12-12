@@ -18,6 +18,7 @@ from sklearn.preprocessing import StandardScaler
 
 from generate_dataset import generate_run
 from online_rls import MultiOutputRLS
+from adaptive_thermal_model import GuardedOnlineThermalModel
 from tachometer import TachometerMonitor
 from thermal_sim import SimConfig, ThermalSimulator
 from uncertainty import ResidualIntervalCalibrator
@@ -65,7 +66,23 @@ def _fit_dynamics(train: pd.DataFrame, calibration: pd.DataFrame):
     calibrator = ResidualIntervalCalibrator(coverage=0.95).fit(
         y_cal, calibration_prediction
     )
-    return scaler, model, calibrator.quantiles_.copy()
+
+    x_train_scaled = scaler.transform(x_train)
+    x_cal_scaled = scaler.transform(x_cal)
+    adaptive_template = MultiOutputRLS(
+        x_train_scaled.shape[1],
+        y_train.shape[1],
+        forgetting_factor=0.995,
+        delta=1000.0,
+    ).fit(x_train_scaled, y_train)
+    adaptive_state = {
+        "state": adaptive_template.get_state(),
+        "validation_features_scaled": x_cal_scaled,
+        "validation_targets": y_cal,
+        "forgetting_factor": adaptive_template.forgetting_factor,
+        "delta": adaptive_template.delta,
+    }
+    return scaler, model, calibrator.quantiles_.copy(), adaptive_state
 
 
 def _candidate_sequences(horizon: int) -> np.ndarray:
@@ -131,6 +148,7 @@ def _run_policy(
     uncertainty_quantiles: np.ndarray,
     temperature_limit: float,
     horizon: int,
+    adaptive_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     simulator = ThermalSimulator(
         seed=seed,
@@ -150,6 +168,24 @@ def _run_policy(
     controller = SafetyAwareCoolingController(
         TachometerMonitor(3, fault_debounce=3, recovery_debounce=5)
     )
+    adaptive_model = None
+    if policy == "mpc_online_rls":
+        if adaptive_state is None:
+            raise ValueError("adaptive_state is required for mpc_online_rls")
+        adaptive_estimator = MultiOutputRLS(
+            len(FEATURES),
+            len(TARGETS),
+            forgetting_factor=adaptive_state["forgetting_factor"],
+            delta=adaptive_state["delta"],
+        )
+        adaptive_estimator.set_state(adaptive_state["state"])
+        adaptive_model = GuardedOnlineThermalModel(
+            adaptive_estimator,
+            scaler,
+            adaptive_state["validation_features_scaled"],
+            adaptive_state["validation_targets"],
+        )
+    previous_observation: dict[str, Any] | None = None
     previous_command = np.zeros(3, dtype=float)
     temperature_history = []
     power_history = []
@@ -164,12 +200,13 @@ def _run_policy(
             command = np.full(3, 70.0)
             if failed_fan >= 0:
                 command[failed_fan] = 70.0
-        elif policy == "mpc":
+        elif policy in ("mpc", "mpc_online_rls"):
+            rollout_model = adaptive_model if adaptive_model is not None else model
             rollout = lambda sequence, faulted_fans: _rollout_model(
                 sequence,
                 simulator=simulator,
                 scaler=scaler,
-                model=model,
+                model=rollout_model,
                 heat=heat,
                 faulted_fans=faulted_fans,
                 horizon=horizon,
@@ -203,6 +240,18 @@ def _run_policy(
             raise ValueError("policy must be 'fixed' or 'mpc'")
 
         row = simulator.step(command, heat)
+        if adaptive_model is not None and previous_observation is not None:
+            prior_features = np.asarray(
+                [previous_observation[column] for column in FEATURES], dtype=float
+            )
+            observed_delta = np.asarray(
+                [row[column] - previous_observation[column] for column in TEMPS],
+                dtype=float,
+            )
+            # The transition label is available only after the next simulator
+            # observation arrives. This update affects subsequent MPC decisions.
+            adaptive_model.observe(prior_features, observed_delta)
+        previous_observation = row
         previous_command = command.copy()
         temperature_history.append(simulator.temp.copy())
         power_history.append(row["fan_power"])
@@ -224,6 +273,9 @@ def _run_policy(
         "emergency_max_cooling_steps": int(emergency_max_cooling_steps),
         "fault_detection_step": fault_detected_at,
         "simulation_temperature_limit_degC": float(temperature_limit),
+        "online_adaptation": (
+            adaptive_model.summary() if adaptive_model is not None else None
+        ),
     }
 
 
@@ -249,9 +301,9 @@ def run_closed_loop_evaluation(
     all_results = []
     for seed in seeds:
         train, calibration = _training_data(training_runs, training_steps, seed)
-        scaler, model, quantiles = _fit_dynamics(train, calibration)
+        scaler, model, quantiles, adaptive_state = _fit_dynamics(train, calibration)
         for failed_fan in (-1, 0, 1, 2):
-            for policy in ("fixed", "mpc"):
+            for policy in ("fixed", "mpc", "mpc_online_rls"):
                 all_results.append(_run_policy(
                     seed=seed + 10000,
                     steps=simulation_steps,
@@ -262,13 +314,14 @@ def run_closed_loop_evaluation(
                     uncertainty_quantiles=quantiles,
                     temperature_limit=temperature_limit,
                     horizon=horizon,
+                    adaptive_state=adaptive_state,
                 ))
 
     grouped: dict[str, Any] = {}
     for failed_fan in (-1, 0, 1, 2):
         scenario = "normal" if failed_fan < 0 else f"fan_{failed_fan + 1}_failed"
         grouped[scenario] = {}
-        for policy in ("fixed", "mpc"):
+        for policy in ("fixed", "mpc", "mpc_online_rls"):
             rows = [r for r in all_results if r["failed_fan"] == failed_fan and r["policy"] == policy]
             grouped[scenario][policy] = {
                 "runs": len(rows),
@@ -281,9 +334,17 @@ def run_closed_loop_evaluation(
                 "mean_fallback_steps": float(np.mean([r["fallback_steps"] for r in rows])),
                 "mean_no_safe_action_steps": float(np.mean([r["no_safe_action_steps"] for r in rows])),
             }
+            if policy == "mpc_online_rls":
+                grouped[scenario][policy]["mean_accepted_updates"] = float(
+                    np.mean([r["online_adaptation"]["accepted_updates"] for r in rows])
+                )
+                grouped[scenario][policy]["mean_rejected_updates"] = float(
+                    np.mean([r["online_adaptation"]["rejected_updates"] for r in rows])
+                )
         fixed_metrics = grouped[scenario]["fixed"]
-        mpc_metrics = grouped[scenario]["mpc"]
-        mpc_metrics["change_vs_fixed"] = {
+        for adaptive_policy in ("mpc", "mpc_online_rls"):
+            mpc_metrics = grouped[scenario][adaptive_policy]
+            mpc_metrics["change_vs_fixed"] = {
             "maximum_temperature_degC": (
                 mpc_metrics["mean_maximum_temperature_degC"]
                 - fixed_metrics["mean_maximum_temperature_degC"]
@@ -292,15 +353,15 @@ def run_closed_loop_evaluation(
                 mpc_metrics["mean_temperature_violation_steps"]
                 - fixed_metrics["mean_temperature_violation_steps"]
             ),
-            "fan_energy_proxy": (
-                mpc_metrics["mean_fan_energy_proxy"]
-                - fixed_metrics["mean_fan_energy_proxy"]
-            ),
-        }
+                "fan_energy_proxy": (
+                    mpc_metrics["mean_fan_energy_proxy"]
+                    - fixed_metrics["mean_fan_energy_proxy"]
+                ),
+            }
 
     result = {
         "experiment": {
-            "name": "closed_loop_mpc_vs_fixed_policy",
+            "name": "fixed_vs_frozen_mpc_vs_transactional_online_rls_mpc",
             "seeds": [int(seed) for seed in seeds],
             "training_runs_per_seed": int(training_runs),
             "training_steps_per_run": int(training_steps),
@@ -314,6 +375,8 @@ def run_closed_loop_evaluation(
         "per_run_results": all_results,
         "limitations": [
             "The predictor is trained and evaluated on the same synthetic simulator family.",
+            "Online RLS updates are accepted only when prediction MAE on a fixed, run-disjoint calibration set remains within the configured tolerance of its pre-update baseline; this is an accuracy guard, not a thermal safety proof.",
+            "The online update uses the previous observation row only after the next observation arrives, so it cannot use the current transition target before prediction."
             "The current workload is held constant over the MPC horizon; within-horizon workload transitions are not forecast.",
             "The additive horizon uncertainty margin is a conservative heuristic, not a jointly calibrated trajectory confidence bound.",
             "The finite candidate set is not a globally optimal continuous MPC solution.",
