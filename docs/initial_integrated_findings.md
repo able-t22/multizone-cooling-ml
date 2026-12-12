@@ -107,3 +107,25 @@ experiments.
    horizon.
 7. Validate the simulator against physical measurements before making hardware
    performance or safety claims.
+
+
+## Initial fan-probing gate result and follow-up
+
+- GitHub Actions run: [48953273803](https://github.com/able-t22/multizone-cooling-ml/actions/runs/48953273803)
+- Source commit: `50f64aec2bc14ecb1d68e35dcec6c317f7bd530a`
+- Same three seeds, 50 training runs per seed, 500 training steps, and 150
+  probe-decision steps per scenario.
+- At the initial synthetic 45 °C limit, the gate selected a probe on every step
+  in every scenario: 150 selected probes per run, zero rejected candidates,
+  zero counterfactually unsafe accepted probes, and zero actual temperature
+  violations.
+- Mean peak temperature ranged from 33.82 °C in normal operation to 37.08 °C
+  with fan 3 failed.
+
+This is a useful negative finding: the 45 °C limit was too permissive to
+exercise candidate rejection in this probe experiment. It does **not** validate
+the safety gate under challenging conditions. The scheduled probe experiment
+has therefore been changed to a 40 °C synthetic stress threshold to increase
+the chance of observing candidate rejection. This is an experiment setting,
+not a proposed hardware limit. The next run must be inspected before claiming
+that the gate is effective.
