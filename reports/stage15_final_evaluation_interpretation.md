@@ -1,12 +1,16 @@
 # Stage 15 final evaluation — interpretation
 
-**Evidence revision:** `653bb76f11c08b3211a2638b3db5bb91ef58937b`  
+**Experiment code revision recorded in metrics:** `913d6e0533656fa7a52145d1e8629300b3ed125d`  
+**Validation commit:** `cd772d37d2e93d21ec75e2c5ce8d6645e9153b04`  
+**Successful Stage 15 Actions run:** `48991905577`  
 **Evidence type:** synthetic simulation only  
 **Evaluation:** five independent seeds (2026–2030), 50 training runs × 500 steps per seed, and 150 closed-loop steps per policy/scenario/seed.
 
 ## Reproducibility and outputs
 
-The successful GitHub Actions run generated and verified:
+The successful GitHub Actions run `48991905577` on validation commit `cd772d3` generated and verified the final artifact. The artifact manifest records five seeds (2026–2030), 50 runs × 500 steps per seed, and 150 closed-loop steps per seed. The recorded experiment code revision is `913d6e0`. The complete test suite, dashboard dependency check, final-evaluation smoke test, full multi-seed evaluation, output verification and artifact upload all passed.
+
+The run generated and verified:
 - `final_evaluation_metrics.json` — per-seed and aggregate model/controller metrics.
 - `final_evaluation_report.md` — generated report.
 - `experiment_manifest.json` — command, seeds, configuration, code revision and per-seed output paths.
