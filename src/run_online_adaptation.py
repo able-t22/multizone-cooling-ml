@@ -165,6 +165,7 @@ def run_online_adaptation(
             "code_revision": os.environ.get("GITHUB_SHA", "not_recorded"),
             "simulator_only": True,
             "prediction_before_update": True,
+            "feature_alignment": "next-step workload is paired with the temperature delta caused by that workload",
         },
         "phase_metrics": _phase_metrics(y_test, predictions, phases),
         "limitations": [
