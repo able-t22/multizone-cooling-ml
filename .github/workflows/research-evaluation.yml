@@ -7,6 +7,7 @@ on:
       - ".github/workflows/research-evaluation.yml"
       - "src/run_research_evaluation.py"
       - "src/run_seed_sweep.py"
+      - "src/run_online_adaptation.py"
       - "src/run_closed_loop_evaluation.py"
       - "src/generate_research_report.py"
       - "src/generate_control_report.py"
@@ -55,6 +56,14 @@ jobs:
       - name: Run multi-seed benchmark
         run: |
           python src/run_seed_sweep.py --seeds $SEEDS --runs "$RUNS" --steps "$STEPS" --out data/experiments/scheduled_research
+      - name: Evaluate streaming RLS adaptation under fan-effect drift
+        run: |
+          for seed in $SEEDS; do
+            python src/run_online_adaptation.py \
+              --runs "$RUNS" --training-steps "$STEPS" --test-steps 300 \
+              --seed "$seed" \
+              --out "data/experiments/scheduled_research/online_adaptation/seed_$seed"
+          done
       - name: Run closed-loop MPC and N-1 comparison
         run: |
           python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --out data/experiments/scheduled_research/closed_loop
