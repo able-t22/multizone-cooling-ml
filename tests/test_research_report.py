@@ -37,7 +37,12 @@ def test_report_includes_metrics_horizons_and_simulation_limitations():
         "recursive_horizon_metrics": {
             "ridge_full": {
                 "forecast_origins": 20,
-                "1": {"mae_degC": 0.1, "rmse_degC": 0.2, "samples": 20},
+                "1": {
+                    "mae_degC": 0.1,
+                    "rmse_degC": 0.2,
+                    "samples": 20,
+                    "uncertainty": {"empirical_coverage_mean": 0.9},
+                },
             }
         },
         "limitations": ["Synthetic simulator only."],
@@ -46,6 +51,7 @@ def test_report_includes_metrics_horizons_and_simulation_limitations():
     report = render_report(metrics)
     assert "synthetic simulation only" in report.lower()
     assert "Recursive prediction by horizon" in report
+    assert "90.0%" in report
     assert "0.010000" in report
     assert "Synthetic simulator only." in report
     assert "dataset.csv" in report
