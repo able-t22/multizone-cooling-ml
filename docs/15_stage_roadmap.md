@@ -79,6 +79,11 @@ on Python 3.12, 3.13 and 3.14; CI success alone is not research validation.
   exploratory fan-delay estimates.
 - `python src/run_seed_sweep.py --seeds 2026 2027 2028 --runs 50 --steps 500`
   repeats the benchmark and aggregates mean and population standard deviation.
+- `python src/run_online_adaptation.py --runs 30 --training-steps 300 --test-steps 300 --seed 2026`
+  trains on independent nominal runs, then compares frozen Ridge, frozen RLS
+  and predict-before-update streaming RLS on a separate run with a synthetic
+  reduction in fan-cooling effectiveness. It reports pre-/post-shift metrics
+  and a per-step trace; it is not evidence of real hardware adaptation.
 - The tests verify disjoint run partitions and output manifests on small
   deterministic smoke-test configurations.
 
