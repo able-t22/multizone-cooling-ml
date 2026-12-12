@@ -24,6 +24,9 @@ def _flatten_numeric(value, prefix=""):
     flattened = {}
     if isinstance(value, dict):
         for key, child in value.items():
+            # Experiment configuration is metadata, not a model-performance metric.
+            if not prefix and key == "experiment":
+                continue
             name = f"{prefix}.{key}" if prefix else str(key)
             flattened.update(_flatten_numeric(child, name))
     elif isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value):
