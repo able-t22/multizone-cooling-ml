@@ -1,0 +1,32 @@
+name: Stage 9 drift detector calibration
+on:
+  push:
+    branches: [research/stage9-drift-detection-calibration]
+  pull_request:
+    branches: [development/15-stage-roadmap]
+    paths:
+      - "src/run_drift_detection_calibration.py"
+      - "tests/test_drift_detection_calibration.py"
+      - ".github/workflows/stage9-drift-detection-calibration.yml"
+      - "src/online_rls.py"
+jobs:
+  drift-detector-calibration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_drift_detection_calibration.py --seeds 2026 --out data/experiments/drift_calibration_smoke
+      - run: python src/run_drift_detection_calibration.py --seeds 2026 2027 2028 --out data/experiments/drift_calibration_full
+      - run: test -s data/experiments/drift_calibration_full/drift_calibration_metrics.json
+      - run: test -s data/experiments/drift_calibration_full/drift_calibration_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage9-drift-detector-calibration
+          path: data/experiments/drift_calibration_full/
+          if-no-files-found: error
