@@ -116,7 +116,7 @@ metrics or turn simulation findings into hardware claims.
 
 ## Safety-gated fan probing evaluation
 
-`python src/run_probe_safety_evaluation.py --seeds 2026 2027 2028 --training-runs 50 --training-steps 500 --simulation-steps 150 --horizon 4 --temperature-limit 40 --engineering-margin 1`
+`python src/run_probe_safety_evaluation.py --seeds 2026 2027 2028 --training-runs 50 --training-steps 500 --simulation-steps 150 --horizon 4 --temperature-limit 40 --engineering-margin 1 --sensor-noise-std 0.12`
 
 This evaluates a baseline fan command and one-fan-at-a-time positive PWM
 perturbations. The gate sees only learned-model upper trajectories, a residual
@@ -137,7 +137,7 @@ python src/generate_probe_safety_report.py
 
 ## Closed-loop evaluation entry point
 
-`python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4`
+`python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4 --sensor-noise-std 0.12`
 
 This runs three paired controller policies in normal operation and each
 single-fan outage: fixed 70% fan control, frozen-Ridge MPC, and MPC using a
@@ -152,7 +152,11 @@ violations, maximum temperatures, fan-energy proxy, fallback usage, and
 tachometer fault-detection timing.
 
 The temperature limit is an explicit synthetic experiment setting, not a real
-equipment limit. The current workload is held constant over the MPC horizon.
+equipment limit. Both closed-loop and probe experiments default to a sensor-noise
+standard deviation of 0.12 °C, matching the simulator's training-data default.
+The MPC rollout starts from the latest sensor measurement rather than reading
+the simulator's hidden internal temperature state. The current workload is held
+constant over the MPC horizon.
 Online RLS updates the point predictor; after a 20-residual warm-up, the
 uncertainty margin is updated using a rolling window of causal one-step RLS
 residuals. This is not a calibrated multi-step trajectory confidence bound.
