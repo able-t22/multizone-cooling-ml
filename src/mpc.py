@@ -38,8 +38,12 @@ def select_mpc_sequence(
     fallback = np.asarray(fallback_sequence, dtype=np.float64)
     limits = np.asarray(temperature_limits, dtype=np.float64)
     targets = np.asarray(target_temperatures, dtype=np.float64)
-    if candidates.ndim != 3 or candidates.shape[0] < 1:
-        raise ValueError("candidate_sequences must have shape (n, horizon, fans)")
+    if candidates.ndim != 3 or candidates.shape[1] < 1 or candidates.shape[2] < 1:
+        raise ValueError(
+            "candidate_sequences must have shape (n_candidates, horizon, fans)"
+        )
+    # An empty candidate set is valid: the separately checked fallback is then
+    # the only action that can be returned.
     if fallback.shape != candidates.shape[1:]:
         raise ValueError("fallback_sequence must match candidate horizon and fan dimensions")
     if not np.isfinite(candidates).all() or not np.isfinite(fallback).all():
