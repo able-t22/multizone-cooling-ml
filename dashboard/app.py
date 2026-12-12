@@ -113,6 +113,7 @@ with research_tab:
                         "fallback_steps": values["mean_fallback_steps"],
                         "accepted_RLS_updates": values.get("mean_accepted_updates"),
                         "rejected_RLS_updates": values.get("mean_rejected_updates"),
+                        "rolling_residual_samples": values.get("mean_rolling_residual_samples"),
                     })
             results = pd.DataFrame(rows)
             st.dataframe(results, use_container_width=True)
