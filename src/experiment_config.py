@@ -8,7 +8,10 @@ import json
 
 import numpy as np
 
-from src.thermal_sim_advanced import SimConfig
+try:
+    from src.thermal_sim_advanced import SimConfig
+except ModuleNotFoundError:  # Support direct execution as a script.
+    from thermal_sim_advanced import SimConfig
 
 
 @dataclass
