@@ -1,0 +1,60 @@
+name: Scheduled Research Evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Independent simulation runs per seed (minimum 12)
+        required: false
+        default: "50"
+      steps:
+        description: Steps per run (minimum 20)
+        required: false
+        default: "500"
+      seeds:
+        description: Space-separated independent random seeds
+        required: false
+        default: "2026 2027 2028"
+  schedule:
+    - cron: "0 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUNS: ${{ inputs.runs || '50' }}
+      STEPS: ${{ inputs.steps || '500' }}
+      SEEDS: ${{ inputs.seeds || '2026 2027 2028' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: development/15-stage-roadmap
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run multi-seed benchmark
+        run: |
+          python src/run_seed_sweep.py --seeds $SEEDS --runs "$RUNS" --steps "$STEPS" --out data/experiments/scheduled_research
+      - name: Generate per-seed reports
+        run: |
+          for seed in $SEEDS; do
+            python src/generate_research_report.py \
+              --input "data/experiments/scheduled_research/seed_$seed/benchmark_metrics.json" \
+              --out "data/experiments/scheduled_research/seed_$seed/research_report.md"
+          done
+      - name: Upload research artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: multizone-cooling-research-${{ github.run_number }}
+          path: data/experiments/scheduled_research/
+          if-no-files-found: error
+          retention-days: 30
