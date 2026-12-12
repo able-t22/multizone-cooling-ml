@@ -9,16 +9,13 @@ import json
 import pandas as pd
 import streamlit as st
 
+from dashboard.telemetry import fan_control_series, telemetry_series_columns
+
 from dashboard.metrics import (
     stage15_ablation_rows,
     stage15_control_rows,
     stage15_model_rows,
 )
-
-
-ZONE_COLUMNS = [f"temperature_zone_{i}" for i in range(1, 4)]
-FAN_PWM_COLUMNS = [f"fan_{i}_pwm" for i in range(1, 4)]
-FAN_RPM_COLUMNS = [f"fan_{i}_rpm" for i in range(1, 4)]
 
 
 st.set_page_config(page_title="Multi-Zone Cooling Research Dashboard", layout="wide")
@@ -34,12 +31,18 @@ with telemetry_tab:
         st.info("Upload a generated experiment CSV to inspect temperatures, fan telemetry and fault flags.")
     else:
         frame = pd.read_csv(uploaded)
-        available_zones = [column for column in ZONE_COLUMNS if column in frame.columns]
-        available_pwm = [column for column in FAN_PWM_COLUMNS if column in frame.columns]
-        available_rpm = [column for column in FAN_RPM_COLUMNS if column in frame.columns]
+        telemetry = telemetry_series_columns(frame)
+        available_zones = telemetry["zones"]
+        available_pwm = telemetry["pwm"]
+        available_rpm = telemetry["rpm"]
+        if telemetry["invalid"]:
+            st.warning(
+                "These telemetry columns contain no usable numeric values and were skipped: "
+                + ", ".join(telemetry["invalid"])
+            )
 
         if not available_zones:
-            st.error("The CSV must contain at least one temperature_zone_N column.")
+            st.error("The CSV must contain at least one numeric temperature_zone_N column.")
         else:
             time_column = "timestamp" if "timestamp" in frame.columns else None
             left, middle, right = st.columns(3)
@@ -51,15 +54,43 @@ with telemetry_tab:
                 fault_count = int((frame["fault_status"] != 0).sum()) if "fault_status" in frame else 0
                 st.metric("Fault samples", f"{fault_count:,}")
 
-            st.subheader("Zone temperatures")
-            temperature_view = frame.set_index(time_column)[available_zones] if time_column else frame[available_zones]
-            st.line_chart(temperature_view)
+            st.subheader("Multi-zone temperatures")
+            selected_zones = st.multiselect(
+                "Temperature zones to compare", available_zones,
+                default=available_zones, key="telemetry_zones",
+            )
+            if selected_zones:
+                temperature_view = frame.set_index(time_column)[selected_zones] if time_column else frame[selected_zones]
+                st.line_chart(temperature_view)
+            else:
+                st.info("Select at least one zone to display its temperature trace.")
 
             if available_pwm or available_rpm:
-                st.subheader("Fan telemetry")
-                fan_columns = available_pwm + available_rpm
-                fan_view = frame.set_index(time_column)[fan_columns] if time_column else frame[fan_columns]
-                st.line_chart(fan_view)
+                st.subheader("Fan command and response")
+                fan_numbers = sorted({int(column.split("_")[1]) for column in available_pwm + available_rpm})
+                selected_fan = st.selectbox(
+                    "Fan", fan_numbers, format_func=lambda value: f"Fan {value}",
+                    key="telemetry_fan",
+                )
+                fan_view = fan_control_series(frame, selected_fan)
+                if not fan_view.empty:
+                    if time_column:
+                        fan_view.index = frame[time_column]
+                        fan_view.index.name = "timestamp"
+                    command_column = f"fan_{selected_fan}_pwm"
+                    response_column = f"fan_{selected_fan}_rpm"
+                    left, right = st.columns(2)
+                    if command_column in fan_view:
+                        with left:
+                            st.caption("Commanded PWM (%)")
+                            st.line_chart(fan_view[[command_column]])
+                    if response_column in fan_view:
+                        with right:
+                            st.caption("Measured fan speed (RPM)")
+                            st.line_chart(fan_view[[response_column]])
+                    if command_column in fan_view and response_column in fan_view:
+                        st.caption("Aligned command/response samples")
+                        st.dataframe(fan_view, use_container_width=True)
 
             prediction_columns = [
                 column for column in frame.columns
