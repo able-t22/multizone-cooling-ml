@@ -44,3 +44,28 @@ For every stage, retain:
 3. machine-readable metrics and configuration/manifest;
 4. plots where they improve interpretation;
 5. a short interpretation covering failure cases and limitations.
+
+
+## Development branch implementation inventory
+
+The following reusable components have been added with focused unit tests. Their
+presence is implementation progress, not automatic completion of the corresponding
+roadmap stage; the experiment evidence in the acceptance table is still required.
+
+- `src/online_rls.py`: NumPy multi-output RLS with state snapshots.
+- `src/fan_delays.py`: per-input integer delay alignment and coordinate-search identification.
+- `src/multi_step.py`: recursive rollout of a one-step predictor.
+- `src/uncertainty.py`: split-conformal absolute-residual interval calibration.
+- `src/thermal_safety.py`: uncertainty-aware headroom and candidate probe rejection.
+- `src/fault_tolerance.py`: per-fan N−1 trajectory headroom summaries.
+- `src/tachometer.py`: debounced command/RPM fault detection and recovery.
+- `src/transactional_rls.py`: candidate-copy RLS update with validator-gated commit.
+- `src/mpc.py`: finite-candidate constrained MPC with a separately checked fallback.
+- `src/control_loop.py`: tachometer fault isolation combined with the MPC selector.
+- `dashboard/app.py`: Streamlit CSV telemetry-replay dashboard; it is not a live hardware
+  telemetry adapter. Install optional UI dependencies from `requirements-dashboard.txt`.
+
+Before claiming stage completion, connect these utilities to the project's actual
+versioned experiment pipeline, run reproducible multi-seed evaluations and ablations,
+and publish metrics/manifests. The current GitHub Actions workflow checks unit tests
+on Python 3.12, 3.13 and 3.14; CI success alone is not research validation.
