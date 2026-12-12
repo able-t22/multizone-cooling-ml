@@ -45,16 +45,24 @@ def _training_data(runs: int, steps: int, seed: int):
         )
     frame = frame.dropna(subset=FEATURES + TARGETS)
     ids = np.random.default_rng(seed + 77).permutation(frame.run_id.unique())
-    train_count = max(6, int(len(ids) * 0.65))
+    train_count = max(6, int(len(ids) * 0.6))
     calibration_count = max(2, int(len(ids) * 0.2))
     train_ids = ids[:train_count]
     calibration_ids = ids[train_count:train_count + calibration_count]
+    validation_ids = ids[train_count + calibration_count:]
+    if len(validation_ids) < 2:
+        raise ValueError("at least two independent online-validation runs are required")
     train = frame[frame.run_id.isin(train_ids)]
     calibration = frame[frame.run_id.isin(calibration_ids)]
-    return train, calibration
+    online_validation = frame[frame.run_id.isin(validation_ids)]
+    return train, calibration, online_validation
 
 
-def _fit_dynamics(train: pd.DataFrame, calibration: pd.DataFrame):
+def _fit_dynamics(
+    train: pd.DataFrame,
+    calibration: pd.DataFrame,
+    online_validation: pd.DataFrame,
+):
     x_train = train[FEATURES].to_numpy(dtype=float)
     y_train = train[TARGETS].to_numpy(dtype=float)
     scaler = StandardScaler().fit(x_train)
@@ -62,13 +70,15 @@ def _fit_dynamics(train: pd.DataFrame, calibration: pd.DataFrame):
 
     x_cal = calibration[FEATURES].to_numpy(dtype=float)
     y_cal = calibration[TARGETS].to_numpy(dtype=float)
+    x_validation = online_validation[FEATURES].to_numpy(dtype=float)
+    y_validation = online_validation[TARGETS].to_numpy(dtype=float)
     calibration_prediction = model.predict(scaler.transform(x_cal))
     calibrator = ResidualIntervalCalibrator(coverage=0.95).fit(
         y_cal, calibration_prediction
     )
 
     x_train_scaled = scaler.transform(x_train)
-    x_cal_scaled = scaler.transform(x_cal)
+    x_validation_scaled = scaler.transform(x_validation)
     adaptive_template = MultiOutputRLS(
         x_train_scaled.shape[1],
         y_train.shape[1],
@@ -77,8 +87,11 @@ def _fit_dynamics(train: pd.DataFrame, calibration: pd.DataFrame):
     ).fit(x_train_scaled, y_train)
     adaptive_state = {
         "state": adaptive_template.get_state(),
-        "validation_features_scaled": x_cal_scaled,
-        "validation_targets": y_cal,
+        "validation_features_scaled": x_validation_scaled,
+        "validation_targets": y_validation,
+        "validation_run_ids": sorted(
+            int(value) for value in online_validation.run_id.unique()
+        ),
         "forgetting_factor": adaptive_template.forgetting_factor,
         "delta": adaptive_template.delta,
     }
@@ -109,7 +122,7 @@ def _rollout_model(
     *,
     simulator: ThermalSimulator,
     scaler: StandardScaler,
-    model: Ridge,
+    model: Any,
     heat: np.ndarray,
     faulted_fans: np.ndarray,
     horizon: int,
@@ -300,8 +313,12 @@ def run_closed_loop_evaluation(
 
     all_results = []
     for seed in seeds:
-        train, calibration = _training_data(training_runs, training_steps, seed)
-        scaler, model, quantiles, adaptive_state = _fit_dynamics(train, calibration)
+        train, calibration, online_validation = _training_data(
+            training_runs, training_steps, seed
+        )
+        scaler, model, quantiles, adaptive_state = _fit_dynamics(
+            train, calibration, online_validation
+        )
         for failed_fan in (-1, 0, 1, 2):
             for policy in ("fixed", "mpc", "mpc_online_rls"):
                 all_results.append(_run_policy(
@@ -345,14 +362,14 @@ def run_closed_loop_evaluation(
         for adaptive_policy in ("mpc", "mpc_online_rls"):
             mpc_metrics = grouped[scenario][adaptive_policy]
             mpc_metrics["change_vs_fixed"] = {
-            "maximum_temperature_degC": (
+                "maximum_temperature_degC": (
                 mpc_metrics["mean_maximum_temperature_degC"]
                 - fixed_metrics["mean_maximum_temperature_degC"]
             ),
-            "temperature_violation_steps": (
-                mpc_metrics["mean_temperature_violation_steps"]
-                - fixed_metrics["mean_temperature_violation_steps"]
-            ),
+                "temperature_violation_steps": (
+                    mpc_metrics["mean_temperature_violation_steps"]
+                    - fixed_metrics["mean_temperature_violation_steps"]
+                ),
                 "fan_energy_proxy": (
                     mpc_metrics["mean_fan_energy_proxy"]
                     - fixed_metrics["mean_fan_energy_proxy"]
@@ -370,13 +387,22 @@ def run_closed_loop_evaluation(
             "temperature_limit_degC": float(temperature_limit),
             "temperature_limit_scope": "synthetic benchmark assumption only; not a hardware safety limit",
             "simulator_only": True,
+            "runwise_split": {
+                "training_run_ids": sorted(int(v) for v in train.run_id.unique()),
+                "uncertainty_calibration_run_ids": sorted(
+                    int(v) for v in calibration.run_id.unique()
+                ),
+                "online_update_validation_run_ids": adaptive_state["validation_run_ids"],
+                "partitions_disjoint": True,
+            },
         },
         "scenario_summary": grouped,
         "per_run_results": all_results,
         "limitations": [
             "The predictor is trained and evaluated on the same synthetic simulator family.",
             "Online RLS updates are accepted only when prediction MAE on a fixed, run-disjoint calibration set remains within the configured tolerance of its pre-update baseline; this is an accuracy guard, not a thermal safety proof.",
-            "The online update uses the previous observation row only after the next observation arrives, so it cannot use the current transition target before prediction."
+            "The online update uses the previous observation row only after the next observation arrives, so it cannot use the current transition target before prediction.",
+            "The online update acceptance set is a separate run-wise partition from both model training and uncertainty calibration; repeated validation can still overfit this fixed partition.",
             "The current workload is held constant over the MPC horizon; within-horizon workload transitions are not forecast.",
             "The additive horizon uncertainty margin is a conservative heuristic, not a jointly calibrated trajectory confidence bound.",
             "The finite candidate set is not a globally optimal continuous MPC solution.",
