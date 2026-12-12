@@ -69,7 +69,7 @@ jobs:
               --seed "$seed" \
               --out "data/experiments/scheduled_research/online_adaptation/seed_$seed"
           done
-      - name: Run closed-loop MPC and N-1 comparison
+      - name: Compare fixed, frozen-MPC, online-RLS-MPC and N-1 scenarios
         run: |
           python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --out data/experiments/scheduled_research/closed_loop
       - name: Generate closed-loop report
