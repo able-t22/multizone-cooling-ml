@@ -69,3 +69,20 @@ Before claiming stage completion, connect these utilities to the project's actua
 versioned experiment pipeline, run reproducible multi-seed evaluations and ablations,
 and publish metrics/manifests. The current GitHub Actions workflow checks unit tests
 on Python 3.12, 3.13 and 3.14; CI success alone is not research validation.
+
+
+## Reproducible benchmark entry points
+
+- `python src/run_research_evaluation.py --runs 50 --steps 500 --seed 2026`
+  creates a run-wise train/calibration/test benchmark, Ridge/RLS comparison,
+  fan-lag ablation, residual interval calibration, fault-subset metrics and
+  exploratory fan-delay estimates.
+- `python src/run_seed_sweep.py --seeds 2026 2027 2028 --runs 50 --steps 500`
+  repeats the benchmark and aggregates mean and population standard deviation.
+- The tests verify disjoint run partitions and output manifests on small
+  deterministic smoke-test configurations.
+
+These are baseline reproducibility tools. Stage 15 still requires a broader
+multi-seed study, uncertainty and horizon-wise calibration analysis, controller
+closed-loop evaluation, plots, comparison against all relevant ablations, and
+a final interpretation of failures and limitations.
