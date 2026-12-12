@@ -65,3 +65,36 @@ def test_probe_order_skips_tachometer_faulted_fans_and_rotates_healthy_fans():
     assert _eligible_probe_order(faulted, 0) == [2, 3, 0]
     assert _eligible_probe_order(faulted, 1) == [3, 2, 0]
     assert _eligible_probe_order(np.array([True, True, True]), 0) == [0]
+
+
+
+def test_probe_safety_never_commands_a_tachometer_confirmed_failed_fan():
+    from run_probe_safety_evaluation import _run_probe_scenario
+    from thermal_sim import SimConfig, ThermalSimulator
+    from sklearn.preprocessing import StandardScaler
+    from run_closed_loop_evaluation import _fit_dynamics, _training_data
+
+    train, calibration, validation = _training_data(12, 25, 29)
+    scaler, model, quantiles, _ = _fit_dynamics(train, calibration, validation)
+    result = _run_probe_scenario(
+        seed=1029,
+        failed_fan=0,
+        steps=15,
+        horizon=2,
+        scaler=scaler,
+        model=model,
+        uncertainty_quantiles=quantiles,
+        temperature_limit=45.0,
+        engineering_margin=1.0,
+        minimum_headroom=0.0,
+        probe_increment=10.0,
+    )
+
+    assert result["fault_detection_step"] is not None
+    detected_rows = [
+        row for row in result["trace"]
+        if row["step"] >= result["fault_detection_step"]
+    ]
+    assert detected_rows
+    assert all(row["tachometer_confirmed_faults"][0] for row in detected_rows)
+    assert all(row["fan_1_pwm"] == 0.0 for row in detected_rows)
