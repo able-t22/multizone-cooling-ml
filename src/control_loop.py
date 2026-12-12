@@ -59,10 +59,6 @@ class SafetyAwareCoolingController:
         fallback = fallback.copy()
         fallback[:, faulted] = 0.0
 
-        if candidates.shape[0] == 0:
-            # A single zero-command candidate makes the fallback path explicit.
-            candidates = fallback[np.newaxis, :, :]
-
         mpc_result = select_mpc_sequence(
             candidates,
             rollout=lambda sequence: rollout(sequence, faulted.copy()),
