@@ -59,11 +59,13 @@ roadmap stage; the experiment evidence in the acceptance table is still required
 - `src/thermal_safety.py`: uncertainty-aware headroom and candidate probe rejection.
 - `src/fault_tolerance.py`: per-fan N−1 trajectory headroom summaries.
 - `src/tachometer.py`: debounced command/RPM fault detection and recovery.
-- `src/transactional_rls.py`: candidate-copy RLS update with validator-gated commit.
+- `src/transactional_rls.py`: candidate-copy RLS update with validator-gated commit; numerical candidate failures are rejected without mutating the live estimator.
+- `src/adaptive_thermal_model.py`: online thermal predictor that accepts RLS updates only when a separate run-wise validation set passes its fixed error-degradation gate.
 - `src/mpc.py`: finite-candidate constrained MPC with a separately checked fallback.
 - `src/control_loop.py`: tachometer fault isolation combined with the MPC selector.
-- `dashboard/app.py`: Streamlit CSV telemetry-replay dashboard; it is not a live hardware
-  telemetry adapter. Install optional UI dependencies from `requirements-dashboard.txt`.
+- `dashboard/app.py`: Streamlit CSV telemetry-replay and research-results dashboard,
+  including closed-loop policy comparisons and online-adaptation metrics; it is not a
+  live hardware telemetry adapter. Install optional UI dependencies from `requirements-dashboard.txt`.
 
 Before claiming stage completion, connect these utilities to the project's actual
 versioned experiment pipeline, run reproducible multi-seed evaluations and ablations,
