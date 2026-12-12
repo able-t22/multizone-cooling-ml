@@ -114,8 +114,9 @@ The dashboard replays uploaded telemetry CSV files and visualizes benchmark,
 multi-seed and closed-loop metrics JSON; it is not connected to live hardware
 telemetry. The telemetry view lets you select the zones to compare and inspect
 one fan at a time, with commanded PWM and measured RPM shown in separate aligned
-charts so their different units remain readable. Malformed, non-numeric telemetry
-series are reported and skipped. The research view includes model/ablation and
+charts so their different units remain readable. Entirely non-numeric telemetry
+series are reported and skipped; isolated invalid samples in otherwise numeric
+series are counted and converted to missing values before plotting. The research view includes model/ablation and
 closed-loop policy comparison graphs. See [the 15-stage acceptance roadmap](docs/15_stage_roadmap.md)
 for remaining evidence and safety requirements.
 For a repeatability check across independent seeds:
