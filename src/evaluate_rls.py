@@ -108,12 +108,11 @@ def main():
         x_augmented = np.column_stack(
             [x_scaled, np.ones(len(x_scaled), dtype=float)]
         )
+        ridge_predictions = np.asarray(model.predict(run[features]), dtype=float)
 
         for index, (x, y) in enumerate(zip(x_augmented, y_true)):
             # Predict first; update only after the actual target is observed.
-            ridge_prediction = np.asarray(model.predict(
-                run.iloc[[index]][features]
-            )).reshape(-1)
+            ridge_prediction = ridge_predictions[index].reshape(-1)
             rls_prediction = rls.predict(x)
             rls.update(x, y)
 
