@@ -218,6 +218,15 @@ def _run_policy(
                 command[failed_fan] = 70.0
         elif policy in ("mpc", "mpc_online_rls"):
             rollout_model = adaptive_model if adaptive_model is not None else model
+            current_uncertainty_margin = uncertainty_margin
+            if adaptive_model is not None:
+                rolling_quantiles = adaptive_model.uncertainty_quantiles(
+                    uncertainty_quantiles
+                )
+                current_uncertainty_margin = (
+                    np.arange(1, horizon + 1, dtype=float)[:, None]
+                    * rolling_quantiles[None, :]
+                )
             rollout = lambda sequence, faulted_fans: _rollout_model(
                 sequence,
                 simulator=simulator,
@@ -237,7 +246,7 @@ def _run_policy(
                 fallback_sequence=np.full((horizon, 3), 100.0),
                 energy_weight=0.02,
                 smoothness_weight=0.001,
-                uncertainty_margin=uncertainty_margin,
+                uncertainty_margin=current_uncertainty_margin,
             )
             if decision.faulted_fans[failed_fan] if failed_fan >= 0 else False:
                 if fault_detected_at is None:
@@ -414,7 +423,7 @@ def run_closed_loop_evaluation(
                 "online_validation_max_relative_degradation": 0.02,
                 "online_validation_absolute_tolerance": 1e-5,
                 "uncertainty_calibration_coverage": 0.95,
-                "uncertainty_source": "frozen Ridge residual calibration; not updated after online RLS changes",
+                "uncertainty_source": "frozen Ridge residual quantiles until 20 online residuals are available, then rolling causal absolute RLS residual quantiles; heuristic only",
             },
             "runwise_split": {
                 "training_run_ids": sorted(int(v) for v in train.run_id.unique()),
@@ -441,7 +450,7 @@ def run_closed_loop_evaluation(
         "limitations": [
             "The predictor is trained and evaluated on the same synthetic simulator family.",
             "Online RLS updates are accepted only when prediction MAE on a fixed, run-disjoint validation set remains within the configured tolerance of its pre-update baseline; this is an accuracy guard, not a thermal safety proof.",
-            "The online RLS point predictor uses fixed uncertainty margins calibrated from the frozen Ridge predictor; uncertainty is not recalibrated after online model updates.",
+            "For online RLS MPC, uncertainty margins begin with Ridge calibration and switch after 20 observations to rolling causal one-step RLS residual quantiles; serial dependence means these are heuristic and not a calibrated multi-step trajectory confidence bound.",
             "The online update uses the previous observation row only after the next observation arrives, so it cannot use the current transition target before prediction.",
             "The online update acceptance set is a separate run-wise partition from both model training and uncertainty calibration; repeated validation can still overfit this fixed partition.",
             "The current workload is held constant over the MPC horizon; within-horizon workload transitions are not forecast.",
