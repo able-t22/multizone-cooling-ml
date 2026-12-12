@@ -433,6 +433,9 @@ def run_closed_loop_evaluation(
                 "online_validation_absolute_tolerance": 1e-5,
                 "uncertainty_calibration_coverage": 0.95,
                 "uncertainty_source": "frozen Ridge residual quantiles until 20 online residuals are available, then rolling causal absolute RLS residual quantiles; heuristic only",
+                "online_residual_window": 100,
+                "online_residual_minimum_samples": 20,
+                "online_residual_quantile_parameter": 0.95,
             },
             "runwise_split": {
                 "training_run_ids": sorted(int(v) for v in train.run_id.unique()),
