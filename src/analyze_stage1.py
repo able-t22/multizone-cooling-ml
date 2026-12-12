@@ -101,7 +101,7 @@ def _render_report(results: list[dict[str, Any]]) -> str:
             "",
             f"- Mean MAE: {np.mean(maes):.6f} ± {np.std(maes):.6f} °C/step (population SD across seeds).",
             f"- Mean RMSE: {np.mean(rmses):.6f} ± {np.std(rmses):.6f} °C/step (population SD across seeds).",
-            "- Three seeds provide an initial repeatability check, not a broad confidence interval.",
+            f"- {len(results)} seeds provide an initial repeatability check, not a broad confidence interval.",
             "",
         ])
     lines.extend([
@@ -202,7 +202,7 @@ def analyze_seed_sweep(input_dir: str | Path, output_dir: str | Path) -> dict[st
         "limitations": [
             "All data are synthetic and generated from the same simulator family.",
             "Empirical tail errors are not guaranteed safety bounds.",
-            "Three seeds are an initial repeatability check, not broad statistical validation.",
+            f"{len(results)} seeds are an initial repeatability check, not broad statistical validation.",
         ],
     }
     json_path = destination / "stage1_diagnostics.json"
