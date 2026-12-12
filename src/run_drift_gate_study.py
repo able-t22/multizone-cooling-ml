@@ -7,7 +7,33 @@ from typing import Any
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 from online_rls import MultiOutputRLS
-from run_guard_stress import _make_data
+
+
+def _make_data(seed: int, n_features: int = 8, n_outputs: int = 3):
+    """Generate a deterministic drift-and-corruption stream locally.
+
+    Kept self-contained so this stage does not depend on the isolated Stage 7
+    research branch being merged into the development branch.
+    """
+    rng = np.random.default_rng(seed)
+    weights = rng.normal(0.0, 0.35, size=(n_features, n_outputs))
+    x_train = rng.normal(size=(500, n_features))
+    y_train = x_train @ weights + rng.normal(0.0, 0.05, (500, n_outputs))
+    x_validation = rng.normal(size=(200, n_features))
+    y_validation = x_validation @ weights + rng.normal(0.0, 0.05, (200, n_outputs))
+    x_stream = rng.normal(size=(400, n_features))
+    shifted_weights = weights.copy()
+    shifted_weights[:4] += rng.normal(0.0, 0.45, size=(4, n_outputs))
+    y_stream = np.empty((400, n_outputs))
+    for i, x in enumerate(x_stream):
+        active = shifted_weights if i >= 200 else weights
+        y_stream[i] = x @ active + rng.normal(0.0, 0.05, n_outputs)
+    corrupted = np.zeros(400, dtype=bool)
+    corrupted_indices = rng.choice(np.arange(400), size=20, replace=False)
+    corrupted[corrupted_indices] = True
+    y_stream[corrupted] += rng.normal(0.0, 3.0, size=(corrupted.sum(), n_outputs))
+    return x_train, y_train, x_validation, y_validation, x_stream, y_stream, corrupted
+
 
 
 def _clone(estimator):
