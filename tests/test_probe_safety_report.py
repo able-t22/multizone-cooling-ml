@@ -25,6 +25,7 @@ def test_probe_report_renders_scenario_metrics_and_limitations():
             "normal": {
                 "mean_selected_probes": 10.0,
                 "mean_rejected_candidate_count": 5.0,
+                "mean_faulted_probe_candidates_skipped": 2.0,
                 "mean_unsafe_accepted_probes": 0.0,
                 "unsafe_accepted_probe_rate": 0.0,
                 "mean_temperature_violation_steps": 0.0,
