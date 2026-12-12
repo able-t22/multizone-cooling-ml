@@ -34,3 +34,6 @@ def test_runwise_benchmark_writes_reproducible_manifest_and_dataset(tmp_path):
     assert "rls_full" in result["models"]
     assert "fan_lag_features" in result["ablations"]
     assert result["models"]["ridge_full"]["uncertainty"]["calibration_samples"] > 0
+    assert "recursive_horizon_metrics" in result
+    assert "1" in result["recursive_horizon_metrics"]["ridge_full"]
+    assert "10" in result["recursive_horizon_metrics"]["rls_full"]
