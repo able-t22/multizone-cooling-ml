@@ -58,7 +58,9 @@ roadmap stage; the experiment evidence in the acceptance table is still required
 - `src/uncertainty.py`: split-conformal absolute-residual interval calibration.
 - `src/thermal_safety.py`: uncertainty-aware headroom and candidate probe rejection.
 - `src/fault_tolerance.py`: per-fan N−1 trajectory headroom summaries.
-- `src/tachometer.py`: debounced command/RPM fault detection and recovery.
+- `src/tachometer.py`: debounced command/RPM fault detection; recovery requires
+  consecutive commanded-and-healthy RPM responses. An uncommanded fan is not
+  treated as evidence of recovery.
 - `src/transactional_rls.py`: candidate-copy RLS update with validator-gated commit; numerical candidate failures are rejected without mutating the live estimator.
 - `src/adaptive_thermal_model.py`: online thermal predictor that accepts RLS updates only when a separate run-wise validation set passes its fixed error-degradation gate.
 - `src/mpc.py`: finite-candidate constrained MPC with a separately checked fallback.
