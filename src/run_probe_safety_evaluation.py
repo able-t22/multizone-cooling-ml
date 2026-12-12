@@ -214,6 +214,7 @@ def _run_probe_scenario(
         "steps": int(steps),
         "selected_probes": int(selected_probes),
         "rejected_candidate_count": int(rejected_candidates),
+        "faulted_probe_candidates_skipped": int(faulted_probe_candidates_skipped),
         "no_safe_candidate_steps": int(no_safe_candidate_steps),
         "unsafe_accepted_probes": int(unsafe_accepted_probes),
         "temperature_violation_steps": int(temperature_violations),
