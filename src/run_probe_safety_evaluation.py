@@ -123,6 +123,7 @@ def _run_probe_scenario(
     no_safe_candidate_steps = 0
     temperature_violations = 0
     fault_detected_at = None
+    observed_temperature = simulator.measure_temperatures()
 
     for step in range(steps):
         heat = workloads[step]
@@ -146,6 +147,7 @@ def _run_probe_scenario(
                 model=model,
                 heat=heat,
                 faulted_fans=faulted,
+                observed_temperature=observed_temperature,
                 horizon=horizon,
             )
             for sequence in sequences
@@ -212,6 +214,10 @@ def _run_probe_scenario(
             "fan_3_pwm": float(command[2]),
             "fan_energy_proxy": float(row["fan_power"]),
         })
+        observed_temperature = np.asarray(
+            [row[f"temperature_zone_{zone}"] for zone in range(1, 4)],
+            dtype=float,
+        )
         last_command = command.copy()
 
     return {
