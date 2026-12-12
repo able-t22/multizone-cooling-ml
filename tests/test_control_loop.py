@@ -76,3 +76,25 @@ def test_rollout_receives_only_tachometer_confirmed_faults():
         )
 
     assert observed_fault_states == [(False,), (True,)]
+
+
+
+def test_fault_filtering_uses_fallback_flag_instead_of_relabeling_it_candidate():
+    controller = SafetyAwareCoolingController(
+        TachometerMonitor(1, fault_debounce=1)
+    )
+    candidates = np.full((1, 2, 1), 50.0)
+    fallback = np.full((2, 1), 80.0)
+    result = controller.step(
+        [80.0], [0.0], candidates,
+        rollout=lambda sequence, faulted: np.full((2, 1), 40.0),
+        temperature_limits=[45.0],
+        target_temperatures=[40.0],
+        fallback_sequence=fallback,
+    )
+
+    assert result.faulted_fans == (True,)
+    assert result.mpc.feasible
+    assert result.mpc.used_fallback
+    assert result.fan_command is not None
+    assert result.fan_command[0] == 0.0
