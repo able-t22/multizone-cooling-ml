@@ -99,10 +99,11 @@ def _run_probe_scenario(
     engineering_margin: float,
     minimum_headroom: float,
     probe_increment: float,
+    sensor_noise_std: float,
 ) -> dict[str, Any]:
     simulator = ThermalSimulator(
         seed=seed,
-        config=SimConfig(sensor_noise_std=0.0),
+        config=SimConfig(sensor_noise_std=sensor_noise_std),
     )
     simulator.fault_fan = int(failed_fan)
     simulator.fault_status = int(failed_fan >= 0)
@@ -249,6 +250,7 @@ def run_probe_safety_evaluation(
     engineering_margin: float = 1.0,
     minimum_headroom: float = 0.0,
     probe_increment: float = 10.0,
+    sensor_noise_std: float = 0.12,
     output_dir: str | Path = "data/experiments/probe_safety",
 ) -> dict[str, Any]:
     if not seeds or len(set(seeds)) != len(seeds):
@@ -259,6 +261,8 @@ def run_probe_safety_evaluation(
         raise ValueError("horizon and temperature_limit must be positive")
     if engineering_margin < 0 or minimum_headroom < 0 or probe_increment <= 0:
         raise ValueError("margins must be non-negative and probe_increment positive")
+    if not np.isfinite(sensor_noise_std) or sensor_noise_std < 0:
+        raise ValueError("sensor_noise_std must be finite and non-negative")
 
     rows: list[dict[str, Any]] = []
     trace_rows: list[dict[str, Any]] = []
@@ -294,6 +298,7 @@ def run_probe_safety_evaluation(
                 engineering_margin=engineering_margin,
                 minimum_headroom=minimum_headroom,
                 probe_increment=probe_increment,
+                sensor_noise_std=sensor_noise_std,
             )
             scenario_trace = result.pop("trace")
             result["seed"] = int(seed)
@@ -356,7 +361,7 @@ def run_probe_safety_evaluation(
             "numpy_version": np.__version__,
             "pandas_version": pd.__version__,
             "scikit_learn_version": sklearn.__version__,
-            "simulator_config": asdict(SimConfig(sensor_noise_std=0.0)),
+            "simulator_config": asdict(SimConfig(sensor_noise_std=sensor_noise_std)),
             "controller_config": {
                 "baseline_pwm": 50.0,
                 "probe_increment_pwm_percentage_points": float(probe_increment),
@@ -406,6 +411,7 @@ def main() -> None:
     parser.add_argument("--engineering-margin", type=float, default=1.0)
     parser.add_argument("--minimum-headroom", type=float, default=0.0)
     parser.add_argument("--probe-increment", type=float, default=10.0)
+    parser.add_argument("--sensor-noise-std", type=float, default=0.12)
     parser.add_argument("--out", default="data/experiments/probe_safety")
     args = parser.parse_args()
     run_probe_safety_evaluation(
@@ -418,6 +424,7 @@ def main() -> None:
         engineering_margin=args.engineering_margin,
         minimum_headroom=args.minimum_headroom,
         probe_increment=args.probe_increment,
+        sensor_noise_std=args.sensor_noise_std,
         output_dir=args.out,
     )
 
