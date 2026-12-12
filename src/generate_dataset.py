@@ -12,7 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from thermal_sim_advanced import ThermalSimulator
+try:
+    from src.thermal_sim_advanced import ThermalSimulator
+except ModuleNotFoundError:  # Support direct execution as a script.
+    from thermal_sim_advanced import ThermalSimulator
 
 
 def generate_run(run_id, seed, steps=600):
