@@ -23,6 +23,7 @@ def test_closed_loop_evaluation_records_normal_and_n_minus_one_scenarios(tmp_pat
     assert path.exists()
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["experiment"]["simulator_only"] is True
+    assert "workload applied during the next transition" in saved["experiment"]["feature_alignment"]
     assert saved["experiment"]["code_revision"]
     assert saved["experiment"]["python_version"]
     assert saved["experiment"]["simulator_config"]["sensor_noise_std"] == 0.12
