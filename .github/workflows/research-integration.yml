@@ -1,0 +1,32 @@
+name: Research simulator integration
+
+on:
+  push:
+    branches: [research/thermal-simulator-integration]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile source and tests
+        run: python -m compileall -q src tests
+      - name: Run complete pytest suite
+        run: python -m pytest -q
+      - name: Validate legacy dataset and ML pipeline
+        run: |
+          python src/generate_dataset.py --runs 5 --steps 120 --out /tmp/thermal_smoke.csv
+          python src/prepare_data.py --input /tmp/thermal_smoke.csv --out /tmp/thermal_clean.csv
+          python src/train_model.py --input /tmp/thermal_clean.csv --model-out /tmp/thermal_smoke.joblib
