@@ -1,0 +1,35 @@
+name: Stage 6 Adaptation Policy Comparison
+on:
+  pull_request:
+    branches: ["development/15-stage-roadmap"]
+    paths:
+      - "src/run_adaptation_policy_comparison.py"
+      - "tests/test_adaptation_policy_comparison.py"
+      - ".github/workflows/stage6-adaptation-policy.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  adaptation-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q src tests
+      - run: python -m pytest -q
+      - run: python src/run_adaptation_policy_comparison.py --runs 12 --training-steps 60 --test-steps 80 --seeds 2026 --out data/experiments/adaptation_policy_smoke
+      - run: python src/run_adaptation_policy_comparison.py --runs 30 --training-steps 300 --test-steps 300 --seeds 2026 2027 2028 --out data/experiments/adaptation_policy_full
+      - run: test -s data/experiments/adaptation_policy_full/adaptation_policy_metrics.json && test -s data/experiments/adaptation_policy_full/adaptation_policy_report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage6-adaptation-policy
+          path: |
+            data/experiments/adaptation_policy_smoke/
+            data/experiments/adaptation_policy_full/
+          if-no-files-found: error
+          retention-days: 14
