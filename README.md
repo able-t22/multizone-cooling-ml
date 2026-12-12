@@ -72,4 +72,83 @@ saves `models/thermal_ridge.joblib`.
   component is online RLS; MPC is the controller, not an ML model.
 - Split by `run_id`, not random rows, to avoid leakage between adjacent time steps.
 - The current generated dataset is synthetic. Report results as simulation results.
-\n## 7. Run the research benchmark and ablations\n\nThe development branch includes a reproducible run-wise benchmark that compares\nRidge and online RLS, removes fan-lag features for an ablation, calibrates\nprediction intervals on a separate calibration-run partition, and estimates\nexploratory fan-specific delays.\n\n```bash\npython src/run_research_evaluation.py --runs 50 --steps 500 --seed 2026\n```\n\nOutputs are written to `data/experiments/research_evaluation/`:\n- `benchmark_dataset.csv`: generated and target-aligned simulation dataset.\n- `benchmark_metrics.json`: run IDs for each split, per-zone and aggregate\n  metrics, uncertainty coverage, fan-lag ablation, fault-subset metrics,\n  delay estimates, and explicit limitations.\n\nThe script requires at least 12 independent runs. It keeps training,\ncalibration and test run IDs disjoint. The default 50-run benchmark is a\nstarting experiment, not a final statistical study; repeat across multiple\nseeds and report variability before drawing conclusions.\n\n## 8. Development components\n\nThe `development/15-stage-roadmap` branch contains the online RLS, delay\nidentification, recursive forecasting, uncertainty calibration, thermal\nheadroom/safety gate, N−1 evaluation, tachometer monitor, transactional\nupdates, finite-candidate MPC, integrated fault-aware control step and a\nStreamlit CSV replay dashboard.\n\nInstall the optional dashboard dependency and launch it with:\n\n```bash\npip install -r requirements-dashboard.txt\nstreamlit run dashboard/app.py\n```\n\nThe dashboard currently replays uploaded CSV files; it is not connected to\nlive hardware telemetry. See [the 15-stage acceptance roadmap](docs/15_stage_roadmap.md)\nfor remaining evidence and safety requirements.\nFor a repeatability check across independent seeds:\n\n```bash\npython src/run_seed_sweep.py --seeds 2026 2027 2028 --runs 50 --steps 500\n```\n\nThis writes per-seed benchmark artifacts plus `seed_sweep_summary.json` with\nmean and population standard deviation for Ridge/RLS MAE and RMSE. Use several\nseeds and inspect per-seed results rather than reporting only the aggregate.\nAfter a benchmark completes, render its Markdown report:\n\n```bash\npython src/generate_research_report.py\n```\n\nThe report includes actual recorded metrics, recursive horizon errors, calibration\ncoverage, ablation results, fault-subset metrics and the experiment's limitations.\n## 9. Closed-loop MPC simulation comparison\n\n```bash\npython src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4\n```\n\nThis compares a fixed 70% fan policy with the finite-candidate MPC controller\nunder normal operation and each single-fan outage. It records temperature\nviolations, maximum temperatures, fan-energy proxy, fallback usage and fault\ndetection. The 45 °C threshold is only a configurable synthetic benchmark\nassumption; it is not a recommended real-hardware limit. The predictor assumes\nthe workload is known over the planning horizon, and uncertainty margins are\nheuristic rather than a joint trajectory guarantee.\nGenerate a Markdown summary of the closed-loop results:\n\n```bash\npython src/generate_control_report.py\n```\n\nThe report compares MPC against the fixed policy by normal and single-fan-outage\nscenario, including temperature violations, energy proxy and fallback behavior.
+
+## 7. Run the research benchmark and ablations
+
+The development branch includes a reproducible run-wise benchmark that compares
+Ridge and online RLS, removes fan-lag features for an ablation, calibrates
+prediction intervals on a separate calibration-run partition, and estimates
+exploratory fan-specific delays.
+
+```bash
+python src/run_research_evaluation.py --runs 50 --steps 500 --seed 2026
+```
+
+Outputs are written to `data/experiments/research_evaluation/`:
+- `benchmark_dataset.csv`: generated and target-aligned simulation dataset.
+- `benchmark_metrics.json`: run IDs for each split, per-zone and aggregate
+  metrics, uncertainty coverage, fan-lag ablation, fault-subset metrics,
+  delay estimates, and explicit limitations.
+
+The script requires at least 12 independent runs. It keeps training,
+calibration and test run IDs disjoint. The default 50-run benchmark is a
+starting experiment, not a final statistical study; repeat across multiple
+seeds and report variability before drawing conclusions.
+
+## 8. Development components
+
+The `development/15-stage-roadmap` branch contains the online RLS, delay
+identification, recursive forecasting, uncertainty calibration, thermal
+headroom/safety gate, N−1 evaluation, tachometer monitor, transactional
+updates, finite-candidate MPC, integrated fault-aware control step and a
+Streamlit CSV replay dashboard.
+
+Install the optional dashboard dependency and launch it with:
+
+```bash
+pip install -r requirements-dashboard.txt
+streamlit run dashboard/app.py
+```
+
+The dashboard replays uploaded telemetry CSV files and visualizes benchmark,
+multi-seed and closed-loop metrics JSON; it is not connected to live hardware
+telemetry. See [the 15-stage acceptance roadmap](docs/15_stage_roadmap.md)
+for remaining evidence and safety requirements.
+For a repeatability check across independent seeds:
+
+```bash
+python src/run_seed_sweep.py --seeds 2026 2027 2028 --runs 50 --steps 500
+```
+
+This writes per-seed benchmark artifacts plus `seed_sweep_summary.json` with
+mean and population standard deviation for Ridge/RLS MAE and RMSE. Use several
+seeds and inspect per-seed results rather than reporting only the aggregate.
+After a benchmark completes, render its Markdown report:
+
+```bash
+python src/generate_research_report.py
+```
+
+The report includes actual recorded metrics, recursive horizon errors, calibration
+coverage, ablation results, fault-subset metrics and the experiment's limitations.
+## 9. Closed-loop MPC simulation comparison
+
+```bash
+python src/run_closed_loop_evaluation.py --seeds 2026 2027 --training-runs 20 --training-steps 300 --simulation-steps 150 --temperature-limit 45 --horizon 4
+```
+
+This compares a fixed 70% fan policy with the finite-candidate MPC controller
+under normal operation and each single-fan outage. It records temperature
+violations, maximum temperatures, fan-energy proxy, fallback usage and fault
+detection. The 45 °C threshold is only a configurable synthetic benchmark
+assumption; it is not a recommended real-hardware limit. The predictor assumes
+the workload is known over the planning horizon, and uncertainty margins are
+heuristic rather than a joint trajectory guarantee.
+Generate a Markdown summary of the closed-loop results:
+
+```bash
+python src/generate_control_report.py
+```
+
+The report compares MPC against the fixed policy by normal and single-fan-outage
+scenario, including temperature violations, energy proxy and fallback behavior.
