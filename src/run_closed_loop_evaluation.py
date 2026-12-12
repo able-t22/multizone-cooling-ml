@@ -422,7 +422,18 @@ def run_closed_loop_evaluation(
                     int(v) for v in calibration.run_id.unique()
                 ),
                 "online_update_validation_run_ids": adaptive_state["validation_run_ids"],
-                "partitions_disjoint": True,
+                "partitions_disjoint": (
+                    len(
+                        set(train.run_id.unique())
+                        | set(calibration.run_id.unique())
+                        | set(online_validation.run_id.unique())
+                    )
+                    == (
+                        train.run_id.nunique()
+                        + calibration.run_id.nunique()
+                        + online_validation.run_id.nunique()
+                    )
+                ),
             },
         },
         "scenario_summary": grouped,
