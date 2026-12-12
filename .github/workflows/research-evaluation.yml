@@ -47,6 +47,11 @@ jobs:
       - name: Run closed-loop MPC and N-1 comparison
         run: |
           python src/run_closed_loop_evaluation.py --seeds $SEEDS --training-runs "$RUNS" --training-steps "$STEPS" --simulation-steps 150 --temperature-limit 45 --horizon 4 --out data/experiments/scheduled_research/closed_loop
+      - name: Generate closed-loop report
+        run: |
+          python src/generate_control_report.py \
+            --input data/experiments/scheduled_research/closed_loop/closed_loop_metrics.json \
+            --out data/experiments/scheduled_research/closed_loop/closed_loop_report.md
       - name: Generate per-seed reports
         run: |
           for seed in $SEEDS; do
