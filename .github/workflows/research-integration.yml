@@ -61,15 +61,15 @@ jobs:
           python -c "from src.experiment_config import ScenarioManager; manager = ScenarioManager(seed=42); manager.generate_default_scenarios(); manager.save('data/experiments/scenarios/scenarios.json')"
 
       - name: Run all thermal scenarios
-        run: python src/run_scenario_experiments.py --duration 3000 --scenario all
+        run: python -m src.run_scenario_experiments --duration 3000 --scenario all
 
       - name: Run all fan excitation experiments
-        run: python src/run_excitation_experiments.py --duration 3000 --seed 42 --experiment all
+        run: python -m src.run_excitation_experiments --duration 3000 --seed 42 --experiment all
 
       - name: Build versioned scenario dataset
         run: |
-          python src/build_experiment_dataset.py --version 1.0.0
-          python src/prepare_experiment_data.py
+          python -m src.build_experiment_dataset --version 1.0.0
+          python -m src.prepare_experiment_data
 
       - name: Upload research outputs
         if: always()
