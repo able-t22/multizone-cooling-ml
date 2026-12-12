@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from src.thermal_sim import ThermalSimulator, SimConfig
+from src.thermal_sim_advanced import ThermalSimulator, SimConfig
 
 
 def make_config(**kwargs):
