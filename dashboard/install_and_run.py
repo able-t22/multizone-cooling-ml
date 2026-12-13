@@ -103,11 +103,30 @@ def try_download_research_data() -> None:
         print("Artifact download did not complete. Plant-only simulation remains available; model inference needs model/data files.")
 
 
+def try_download_model_audit() -> None:
+    model_file = APP_DIR / "dashboard_data" / "model_audit" / "thermal_filtered_best.joblib"
+    if model_file.exists():
+        print("Audited noise-aware model is already present.")
+        return
+    script = HERE / "Download_Model_Audit.ps1"
+    if os.name != "nt" or not script.exists():
+        print("Model-audit download skipped. The original saved-model path remains available.")
+        return
+    print("Downloading the latest successful five-seed generalization audit...")
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        cwd=APP_DIR, check=False,
+    )
+    if result.returncode != 0:
+        print("The audited model was not downloaded; check GitHub CLI authentication and the audit workflow.")
+
+
 def main() -> None:
     install_source()
     install_live_model_workspace()
     py = prepare_environment()
     try_download_research_data()
+    try_download_model_audit()
     print("Launching Multi-Zone Cooling Research Studio at http://localhost:8501")
     subprocess.run(
         [str(py), "-m", "streamlit", "run", "streamlit_app.py"],
