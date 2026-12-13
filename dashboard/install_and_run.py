@@ -52,6 +52,17 @@ def install_source() -> None:
     print("Dashboard source extracted.")
 
 
+def install_live_model_workspace() -> None:
+    patcher = HERE / "apply_live_model_patch.py"
+    module = HERE / "live_model_lab.py"
+    if not patcher.is_file() or not module.is_file():
+        raise FileNotFoundError("Live model workspace patch/module is missing from the dashboard folder.")
+    subprocess.run(
+        [sys.executable, str(patcher), str(APP_DIR), str(module)],
+        check=True,
+    )
+
+
 def prepare_environment() -> Path:
     if not VENV_DIR.exists():
         print("Creating isolated Python environment...")
@@ -61,30 +72,40 @@ def prepare_environment() -> Path:
         raise RuntimeError(f"Virtual-environment Python was not found: {py}")
     print("Installing dashboard dependencies...")
     subprocess.run([str(py), "-m", "pip", "install", "--upgrade", "pip"], check=True)
-    subprocess.run([str(py), "-m", "pip", "install", "-r", str(APP_DIR / "requirements.txt")], check=True)
+    subprocess.run(
+        [str(py), "-m", "pip", "install", "-r", str(APP_DIR / "requirements.txt")],
+        check=True,
+    )
+    # Match the serialization environment used for thermal_ridge.joblib.
+    subprocess.run(
+        [str(py), "-m", "pip", "install", "scikit-learn==1.9.1", "joblib>=1.3"],
+        check=True,
+    )
     return py
 
 
 def try_download_research_data() -> None:
-    expected = APP_DIR / "dashboard_data" / "core" / "data" / "experiments" / "scenarios" / "baseline.csv"
-    if expected.exists():
-        print("Historical experiment data is already present.")
+    model_file = APP_DIR / "dashboard_data" / "core" / "models" / "thermal_ridge.joblib"
+    clean_file = APP_DIR / "dashboard_data" / "core" / "data" / "processed" / "clean_dataset.csv"
+    if model_file.exists() or clean_file.exists():
+        print("Trained model or prepared dataset is already present.")
         return
     script = APP_DIR / "Download_Research_Data.ps1"
     if os.name != "nt" or not script.exists():
-        print("Skipping historical data download. The Live Simulation Lab works without it.")
+        print("Historical artifact download skipped. Live model inference needs the saved model or prepared clean dataset.")
         return
-    print("Trying to download the latest successful GitHub Actions experiment artifacts...")
+    print("Downloading the latest successful GitHub Actions research artifacts...")
     result = subprocess.run(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
         cwd=APP_DIR, check=False,
     )
     if result.returncode != 0:
-        print("Historical data download was skipped/failed; the Live Simulation Lab remains available.")
+        print("Artifact download did not complete. Plant-only simulation remains available; model inference needs model/data files.")
 
 
 def main() -> None:
     install_source()
+    install_live_model_workspace()
     py = prepare_environment()
     try_download_research_data()
     print("Launching Multi-Zone Cooling Research Studio at http://localhost:8501")
