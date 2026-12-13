@@ -1,0 +1,61 @@
+name: Model Generalization Audit
+
+on:
+  push:
+    branches: [research/model-generalization-evaluation]
+    paths:
+      - "src/run_model_generalization_audit.py"
+      - "src/run_research_evaluation.py"
+      - "tests/test_model_generalization_audit.py"
+      - ".github/workflows/model-generalization-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-generalization-audit
+  cancel-in-progress: false
+
+jobs:
+  generalization-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile research source
+        run: python -m compileall -q src
+      - name: Test causal filtering and group isolation
+        run: python -m pytest -q tests/test_model_generalization_audit.py
+      - name: Run five-seed leakage-safe model audit
+        run: |
+          python src/run_model_generalization_audit.py \
+            --seeds 2026 2027 2028 2029 2030 \
+            --runs 50 \
+            --steps 500 \
+            --window 7 \
+            --out data/experiments/model_generalization_audit
+      - name: Verify report, model and plots
+        run: |
+          test -s data/experiments/model_generalization_audit/model_generalization_metrics.json
+          test -s data/experiments/model_generalization_audit/model_generalization_report.md
+          test -s data/experiments/model_generalization_audit/thermal_filtered_best.joblib
+          test -s data/experiments/model_generalization_audit/plots/generalization_gap.png
+          test -s data/experiments/model_generalization_audit/plots/heldout_prediction_parity.png
+          test -s data/experiments/model_generalization_audit/plots/heldout_residuals.png
+          test -s data/experiments/model_generalization_audit/plots/learning_curve.png
+      - name: Upload model, metrics and diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-generalization-audit
+          path: data/experiments/model_generalization_audit/
+          if-no-files-found: error
+          retention-days: 90
