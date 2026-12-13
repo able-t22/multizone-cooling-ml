@@ -1,0 +1,4 @@
+app/dashboard_data/
+app/.venv/
+app/__pycache__/
+*.pyc
