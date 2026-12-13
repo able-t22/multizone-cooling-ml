@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import base64
+import os
+from pathlib import Path
+import subprocess
+import sys
+import venv
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+BUNDLE = HERE / "dashboard_source_bundle.zip.b64"
+APP_DIR = HERE / "app"
+VENV_DIR = APP_DIR / ".venv"
+
+
+def python_in_venv() -> Path:
+    if os.name == "nt":
+        return VENV_DIR / "Scripts" / "python.exe"
+    return VENV_DIR / "bin" / "python"
+
+
+def install_source() -> None:
+    app_file = APP_DIR / "streamlit_app.py"
+    if app_file.exists():
+        print(f"Dashboard source already extracted: {APP_DIR}")
+        return
+    if not BUNDLE.exists():
+        raise FileNotFoundError(f"Source bundle is missing: {BUNDLE}")
+
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    encoded = BUNDLE.read_text(encoding="ascii").strip()
+    archive_bytes = base64.b64decode(encoded, validate=True)
+    archive_path = HERE / "dashboard_source_bundle.zip"
+    archive_path.write_bytes(archive_bytes)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for member in archive.infolist():
+                target = (APP_DIR / member.filename).resolve()
+                if APP_DIR.resolve() not in target.parents and target != APP_DIR.resolve():
+                    raise RuntimeError(f"Unsafe archive path: {member.filename}")
+            archive.extractall(APP_DIR)
+    finally:
+        archive_path.unlink(missing_ok=True)
+
+    if not app_file.exists():
+        raise RuntimeError("The source bundle was extracted but streamlit_app.py is missing.")
+    print("Dashboard source extracted.")
+
+
+def prepare_environment() -> Path:
+    if not VENV_DIR.exists():
+        print("Creating isolated Python environment...")
+        venv.EnvBuilder(with_pip=True).create(VENV_DIR)
+    py = python_in_venv()
+    if not py.exists():
+        raise RuntimeError(f"Virtual-environment Python was not found: {py}")
+    print("Installing dashboard dependencies...")
+    subprocess.run([str(py), "-m", "pip", "install", "--upgrade", "pip"], check=True)
+    subprocess.run([str(py), "-m", "pip", "install", "-r", str(APP_DIR / "requirements.txt")], check=True)
+    return py
+
+
+def try_download_research_data() -> None:
+    expected = APP_DIR / "dashboard_data" / "core" / "data" / "experiments" / "scenarios" / "baseline.csv"
+    if expected.exists():
+        print("Historical experiment data is already present.")
+        return
+    script = APP_DIR / "Download_Research_Data.ps1"
+    if os.name != "nt" or not script.exists():
+        print("Skipping historical data download. The Live Simulation Lab works without it.")
+        return
+    print("Trying to download the latest successful GitHub Actions experiment artifacts...")
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        cwd=APP_DIR, check=False,
+    )
+    if result.returncode != 0:
+        print("Historical data download was skipped/failed; the Live Simulation Lab remains available.")
+
+
+def main() -> None:
+    install_source()
+    py = prepare_environment()
+    try_download_research_data()
+    print("Launching Multi-Zone Cooling Research Studio at http://localhost:8501")
+    subprocess.run(
+        [str(py), "-m", "streamlit", "run", "streamlit_app.py"],
+        cwd=APP_DIR, check=False,
+    )
+
+
+if __name__ == "__main__":
+    main()
