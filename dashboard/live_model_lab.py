@@ -108,18 +108,26 @@ def run_model_loop(bundle, steps, seed, ambient, noise, fan_pwm, workloads,
         pwm, load = _inputs(step, int(steps), fan_pwm, workloads,
                             fan_profile, load_profile, int(event_step), float(magnitude))
         forecast = [np.nan] * 3
+        persistence = [np.nan] * 3
         if previous is not None:
             x = pd.DataFrame([{name: previous[name] for name in features}], columns=features)
             delta = np.asarray(bundle["model"].predict(x), dtype=float).reshape(-1)
             if delta.size != 3:
                 raise ValueError(f"Model returned {delta.size} outputs; expected 3.")
             forecast = [float(previous[TEMP[i]] + delta[i]) for i in range(3)]
+            persistence = [float(previous[TEMP[i]]) for i in range(3)]
         row = plant.step(pwm, load, requested_pwm=pwm)
         for z in range(1, 4):
             row[f"predicted_temperature_zone_{z}"] = forecast[z-1]
+            row[f"persistence_temperature_zone_{z}"] = persistence[z-1]
+            # Training targets are next-step changes in the noisy sensor columns.
             row[f"prediction_error_zone_{z}"] = (
-                forecast[z-1] - row[f"true_temperature_zone_{z}"]
+                forecast[z-1] - row[f"temperature_zone_{z}"]
                 if np.isfinite(forecast[z-1]) else np.nan
+            )
+            row[f"persistence_error_zone_{z}"] = (
+                persistence[z-1] - row[f"temperature_zone_{z}"]
+                if np.isfinite(persistence[z-1]) else np.nan
             )
         records.append(row)
         previous = row
@@ -128,11 +136,13 @@ def run_model_loop(bundle, steps, seed, ambient, noise, fan_pwm, workloads,
     if scored.empty:
         raise RuntimeError("No one-step predictions were produced.")
     errs = np.concatenate([scored[f"prediction_error_zone_{z}"].to_numpy() for z in range(1, 4)])
+    persistence_errs = np.concatenate([scored[f"persistence_error_zone_{z}"].to_numpy() for z in range(1, 4)])
     metrics = {
         "samples": len(scored),
         "mae": float(np.mean(np.abs(errs))),
         "rmse": float(np.sqrt(np.mean(errs**2))),
         "max_error": float(np.max(np.abs(errs))),
+        "persistence_mae": float(np.mean(np.abs(persistence_errs))),
         "per_zone": {},
     }
     for z in range(1, 4):
@@ -212,14 +222,16 @@ def render_live_model_lab(app_dir: Path, data_root: Path):
     k2.metric("Model MAE", f"{metrics['mae']:.4f} °C")
     k3.metric("Model RMSE", f"{metrics['rmse']:.4f} °C")
     k4.metric("Maximum error", f"{metrics['max_error']:.4f} °C")
+    st.caption(f"Persistence baseline MAE: {metrics['persistence_mae']:.4f} °C")
 
     melted = frame.melt(
         id_vars="step",
-        value_vars=[f"{p}_temperature_zone_{z}" for z in range(1,4) for p in ("true","predicted")],
+        value_vars=[f"{p}_temperature_zone_{z}" for z in range(1,4) for p in ("true","temperature","predicted","persistence")],
         var_name="Series", value_name="Temperature (°C)"
     )
     melted["Zone"] = melted["Series"].str.extract(r"zone_(\d+)").astype(int).map(lambda n: f"Zone {n}")
-    melted["Source"] = melted["Series"].str.extract(r"^(true|predicted)")
+    melted["Source"] = melted["Series"].str.extract(r"^(true|temperature|predicted|persistence)")
+    melted["Source"] = melted["Source"].map({"true": "Plant truth", "temperature": "Sensor observation", "predicted": "Ridge model forecast", "persistence": "Persistence baseline"})
     fig = px.line(melted, x="step", y="Temperature (°C)", color="Zone", line_dash="Source",
                   title="Model forecast vs independent plant temperature")
     fig.update_layout(template="plotly_dark", height=460)
