@@ -23,7 +23,10 @@ FEATURES = TEMP + RPM + LAG + LOAD + ["ambient_temperature"]
 
 
 def _model_path(app_dir: Path, data_root: Path):
+    # Prefer the audited, noise-aware filtered model. Retain the original Ridge
+    # model as a compatibility fallback for users without the newer artifact.
     choices = [
+        app_dir / "dashboard_data/model_audit/thermal_filtered_best.joblib",
         app_dir / "dashboard_data/core/models/thermal_ridge.joblib",
         data_root.parent / "models/thermal_ridge.joblib",
         app_dir / "models/thermal_ridge.joblib",
@@ -54,21 +57,29 @@ def _train_same_ridge(path: str, modified_ns: int):
     train_idx, _ = next(split.split(df[FEATURES], df[TARGETS], df.run_id))
     model = Pipeline([("scale", StandardScaler()), ("ridge", Ridge(alpha=1.0))])
     model.fit(df.iloc[train_idx][FEATURES], df.iloc[train_idx][TARGETS])
-    return {"model": model, "features": FEATURES, "targets": TARGETS}, []
+    return {
+        "model": model,
+        "features": FEATURES,
+        "targets": TARGETS,
+        "model_name": "legacy_ridge_retrained_from_clean_dataset",
+        "temperature_filter_window": 1,
+        "workload_alignment": "current_step",
+    }, []
 
 
 def load_model(app_dir: Path, data_root: Path):
     path = _model_path(app_dir, data_root)
     if path:
         bundle, notes = _load_saved(str(path), path.stat().st_mtime_ns)
-        return bundle, f"Saved Ridge model: {path}", notes
+        model_name = bundle.get("model_name", "legacy Ridge model")
+        return bundle, f"{model_name} · {path}", notes
     clean = data_root / "processed/clean_dataset.csv"
     if clean.is_file():
         bundle, notes = _train_same_ridge(str(clean), clean.stat().st_mtime_ns)
-        return bundle, f"Ridge model retrained from prepared dataset: {clean}", notes
+        return bundle, f"Ridge retrained from prepared dataset: {clean}", notes
     raise FileNotFoundError(
-        "thermal_ridge.joblib was not found. Download the Nightly Research Validation "
-        "core artifact; the model should be in dashboard_data/core/models/."
+        "No trained model is available. Download the five-seed model-generalization "
+        "artifact so dashboard_data/model_audit/thermal_filtered_best.joblib is present."
     )
 
 
@@ -99,82 +110,149 @@ def run_model_loop(bundle, steps, seed, ambient, noise, fan_pwm, workloads,
     missing = sorted(set(FEATURES) - set(features))
     if missing:
         raise ValueError(f"Model is missing simulator features: {missing}")
-    plant = ThermalSimulator(seed=int(seed), ambient_temperature=float(ambient),
-                             config=SimulationConfig(sensor_noise_std=float(noise)))
+
+    window = int(bundle.get("temperature_filter_window", 1))
+    if window < 1:
+        raise ValueError("Model temperature_filter_window must be >= 1.")
+    workload_alignment = bundle.get("workload_alignment", "current_step")
+
+    plant = ThermalSimulator(
+        seed=int(seed),
+        ambient_temperature=float(ambient),
+        config=SimulationConfig(sensor_noise_std=float(noise)),
+    )
     plant.fault_fan = int(failed_fan) - 1
     plant.fault_status = int(bool(failed_fan))
-    records, previous = [], None
+    history: list[np.ndarray] = []
+    records: list[dict] = []
+
     for step in range(int(steps)):
-        pwm, load = _inputs(step, int(steps), fan_pwm, workloads,
-                            fan_profile, load_profile, int(event_step), float(magnitude))
+        pwm, load = _inputs(
+            step, int(steps), fan_pwm, workloads, fan_profile, load_profile,
+            int(event_step), float(magnitude)
+        )
         forecast = [np.nan] * 3
         persistence = [np.nan] * 3
-        if previous is not None:
-            x = pd.DataFrame([{name: previous[name] for name in features}], columns=features)
+
+        if len(history) >= window:
+            smoothed_current = np.mean(np.vstack(history[-window:]), axis=0)
+            previous = records[-1]
+            input_load = load if workload_alignment == "next_step" else np.array(
+                [previous[f"workload_zone_{i}"] for i in range(1, 4)], dtype=float
+            )
+            x_values = {}
+            for i in range(1, 4):
+                x_values[f"temperature_zone_{i}"] = float(smoothed_current[i-1])
+                x_values[f"fan_{i}_rpm"] = previous[f"fan_{i}_rpm"]
+                x_values[f"fan_{i}_rpm_lag1"] = previous[f"fan_{i}_rpm_lag1"]
+                x_values[f"workload_zone_{i}"] = float(input_load[i-1])
+            x_values["ambient_temperature"] = float(ambient)
+            x = pd.DataFrame([{name: x_values[name] for name in features}], columns=features)
             delta = np.asarray(bundle["model"].predict(x), dtype=float).reshape(-1)
-            if delta.size != 3:
-                raise ValueError(f"Model returned {delta.size} outputs; expected 3.")
-            forecast = [float(previous[TEMP[i]] + delta[i]) for i in range(3)]
-            persistence = [float(previous[TEMP[i]]) for i in range(3)]
+            if delta.size != 3 or not np.all(np.isfinite(delta)):
+                raise ValueError("Model must return three finite zone temperature deltas.")
+            forecast = [float(smoothed_current[i] + delta[i]) for i in range(3)]
+            persistence = [float(smoothed_current[i]) for i in range(3)]
+
         row = plant.step(pwm, load, requested_pwm=pwm)
+        raw_sensor = np.array([row[f"temperature_zone_{i}"] for i in range(1, 4)], dtype=float)
+        history.append(raw_sensor)
+        smoothed_next = (
+            np.mean(np.vstack(history[-window:]), axis=0)
+            if len(history) >= window else np.full(3, np.nan)
+        )
+
         for z in range(1, 4):
+            row[f"smoothed_temperature_zone_{z}"] = float(smoothed_next[z-1])
             row[f"predicted_temperature_zone_{z}"] = forecast[z-1]
             row[f"persistence_temperature_zone_{z}"] = persistence[z-1]
-            # Training targets are next-step changes in the noisy sensor columns.
             row[f"prediction_error_zone_{z}"] = (
-                forecast[z-1] - row[f"temperature_zone_{z}"]
-                if np.isfinite(forecast[z-1]) else np.nan
+                forecast[z-1] - smoothed_next[z-1]
+                if np.isfinite(forecast[z-1]) and np.isfinite(smoothed_next[z-1])
+                else np.nan
             )
             row[f"persistence_error_zone_{z}"] = (
-                persistence[z-1] - row[f"temperature_zone_{z}"]
-                if np.isfinite(persistence[z-1]) else np.nan
+                persistence[z-1] - smoothed_next[z-1]
+                if np.isfinite(persistence[z-1]) and np.isfinite(smoothed_next[z-1])
+                else np.nan
             )
+        row["model_filter_window"] = window
+        row["model_prediction_target"] = (
+            "filtered_sensor_temperature" if window > 1 else "raw_sensor_temperature"
+        )
         records.append(row)
-        previous = row
-    df = pd.DataFrame(records)
-    scored = df.dropna(subset=["predicted_temperature_zone_1"])
+
+    frame = pd.DataFrame(records)
+    scored = frame.dropna(subset=["predicted_temperature_zone_1"])
     if scored.empty:
-        raise RuntimeError("No one-step predictions were produced.")
-    errs = np.concatenate([scored[f"prediction_error_zone_{z}"].to_numpy() for z in range(1, 4)])
-    persistence_errs = np.concatenate([scored[f"persistence_error_zone_{z}"].to_numpy() for z in range(1, 4)])
+        raise RuntimeError(
+            f"No forecasts were produced. Run at least {window + 2} steps for a {window}-sample filter."
+        )
+    errors = np.concatenate([
+        scored[f"prediction_error_zone_{z}"].to_numpy(float) for z in range(1, 4)
+    ])
+    persistence_errors = np.concatenate([
+        scored[f"persistence_error_zone_{z}"].to_numpy(float) for z in range(1, 4)
+    ])
     metrics = {
-        "samples": len(scored),
-        "mae": float(np.mean(np.abs(errs))),
-        "rmse": float(np.sqrt(np.mean(errs**2))),
-        "max_error": float(np.max(np.abs(errs))),
-        "persistence_mae": float(np.mean(np.abs(persistence_errs))),
+        "samples": int(len(scored)),
+        "filter_window_samples": window,
+        "prediction_target": (
+            "next filtered sensor temperature" if window > 1 else "next raw sensor temperature"
+        ),
+        "mae": float(np.mean(np.abs(errors))),
+        "rmse": float(np.sqrt(np.mean(errors**2))),
+        "max_error": float(np.max(np.abs(errors))),
+        "persistence_mae": float(np.mean(np.abs(persistence_errors))),
+        "tolerance_accuracy": {
+            f"within_{tol:.2f}_degC": float(np.mean(np.abs(errors) <= tol))
+            for tol in (0.01, 0.02, 0.03, 0.05, 0.10)
+        },
         "per_zone": {},
     }
     for z in range(1, 4):
-        e = scored[f"prediction_error_zone_{z}"].to_numpy()
+        e = scored[f"prediction_error_zone_{z}"].to_numpy(float)
         metrics["per_zone"][f"Zone {z}"] = {
             "MAE °C": float(np.mean(np.abs(e))),
             "RMSE °C": float(np.sqrt(np.mean(e**2))),
         }
-    return df, plant.fan_effect.copy(), metrics
+    return frame, plant.fan_effect.copy(), metrics
 
 
 def render_live_model_lab(app_dir: Path, data_root: Path):
     st.markdown(
         "Change fan commands, zone workloads, ambient temperature and fan faults. "
-        "The saved Ridge model predicts the next temperature state; an independent "
-        "simulator supplies ground truth for comparison."
+        "The fitted model forecasts the next temperature state; an independent "
+        "simulator supplies the next observation for comparison."
     )
     try:
         bundle, source, notes = load_model(Path(app_dir), Path(data_root))
     except Exception as exc:
         st.error(f"Model unavailable: {exc}")
-        st.info("On Windows, install GitHub CLI, run gh auth login, then execute Download_Research_Data.ps1 from the dashboard folder.")
+        st.info(
+            "On Windows, install GitHub CLI, run gh auth login, then run "
+            "Download_Model_Audit.ps1 from the dashboard folder. The filtered "
+            "model is downloaded from the successful five-seed audit workflow."
+        )
         return
-    st.success("Model loaded and ready for inference.")
+
+    window = int(bundle.get("temperature_filter_window", 1))
+    model_name = bundle.get("model_name", "Saved Ridge model")
+    st.success(f"Model loaded: {model_name}")
     st.caption(source)
+    if window > 1:
+        st.warning(
+            f"This model forecasts the next value of a causal {window}-sample moving-average "
+            "temperature signal. Keep hard safety trips and fan interlocks on raw sensor "
+            "readings; the smoothing filter can delay detection of abrupt transients."
+        )
     for note in notes[:2]:
         st.warning(f"Model compatibility warning: {note}")
 
     with st.form("live_model_loop_controls"):
         c1, c2, c3 = st.columns(3)
         with c1:
-            steps = st.slider("Simulation steps", 50, 1200, 300, 25)
+            steps = st.slider("Simulation steps", max(50, window + 2), 1200, 300, 25)
             seed = st.number_input("Random seed", 0, 999999, 42, 1)
             ambient = st.slider("Ambient temperature (°C)", 18.0, 40.0, 26.0, 0.5)
             noise = st.slider("Sensor noise σ (°C)", 0.0, 0.5, 0.12, 0.01)
@@ -206,6 +284,8 @@ def render_live_model_lab(app_dir: Path, data_root: Path):
             st.session_state["ml_frame"] = frame
             st.session_state["ml_metrics"] = metrics
             st.session_state["ml_coupling"] = coupling
+            st.session_state["ml_window"] = window
+            st.session_state["ml_model_name"] = model_name
         except Exception as exc:
             st.error(f"Simulation failed: {exc}")
             return
@@ -222,35 +302,62 @@ def render_live_model_lab(app_dir: Path, data_root: Path):
     k2.metric("Model MAE", f"{metrics['mae']:.4f} °C")
     k3.metric("Model RMSE", f"{metrics['rmse']:.4f} °C")
     k4.metric("Maximum error", f"{metrics['max_error']:.4f} °C")
-    st.caption(f"Persistence baseline MAE: {metrics['persistence_mae']:.4f} °C")
-
-    melted = frame.melt(
-        id_vars="step",
-        value_vars=[f"{p}_temperature_zone_{z}" for z in range(1,4) for p in ("true","temperature","predicted","persistence")],
-        var_name="Series", value_name="Temperature (°C)"
+    st.caption(
+        f"Persistence baseline MAE: {metrics['persistence_mae']:.4f} °C · "
+        f"target: {metrics['prediction_target']} · trailing window: {metrics['filter_window_samples']}"
     )
-    melted["Zone"] = melted["Series"].str.extract(r"zone_(\d+)").astype(int).map(lambda n: f"Zone {n}")
-    melted["Source"] = melted["Series"].str.extract(r"^(true|temperature|predicted|persistence)")
-    melted["Source"] = melted["Source"].map({"true": "Plant truth", "temperature": "Sensor observation", "predicted": "Ridge model forecast", "persistence": "Persistence baseline"})
-    fig = px.line(melted, x="step", y="Temperature (°C)", color="Zone", line_dash="Source",
-                  title="Model forecast vs independent plant temperature")
-    fig.update_layout(template="plotly_dark", height=460)
+
+    series = []
+    for z in range(1, 4):
+        for prefix, label in (
+            ("true_temperature", "Simulator latent plant state"),
+            ("temperature", "Raw noisy sensor"),
+            ("smoothed_temperature", "Trailing filtered sensor"),
+            ("predicted_temperature", "Model forecast"),
+            ("persistence_temperature", "Persistence baseline"),
+        ):
+            col = f"{prefix}_zone_{z}"
+            if col in frame:
+                series.append(frame[["step", col]].rename(columns={col: "Temperature (°C)"}).assign(
+                    Zone=f"Zone {z}", Source=label
+                ))
+    melted = pd.concat(series, ignore_index=True)
+    fig = px.line(
+        melted, x="step", y="Temperature (°C)", color="Zone", line_dash="Source",
+        title="Forecast of filtered temperature trend vs independent plant response"
+    )
+    fig.update_layout(template="plotly_dark", height=490)
     st.plotly_chart(fig, use_container_width=True)
 
     tab1, tab2, tab3 = st.tabs(["Forecast errors", "Fan and workload", "Thermal maps"])
     with tab1:
-        err = frame.melt(id_vars="step", value_vars=[f"prediction_error_zone_{z}" for z in range(1,4)],
-                         var_name="Zone", value_name="Error (°C)")
+        err = frame.melt(
+            id_vars="step",
+            value_vars=[f"prediction_error_zone_{z}" for z in range(1, 4)],
+            var_name="Zone", value_name="Error (°C)"
+        )
         err["Zone"] = err["Zone"].str.extract(r"zone_(\d+)").astype(int).map(lambda n: f"Zone {n}")
-        fig = px.line(err, x="step", y="Error (°C)", color="Zone", title="One-step prediction residuals")
+        fig = px.line(err, x="step", y="Error (°C)", color="Zone", title="One-step filtered forecast residuals")
         fig.add_hline(y=0, line_dash="dash")
         fig.update_layout(template="plotly_dark", height=350)
         st.plotly_chart(fig, use_container_width=True)
         st.dataframe(pd.DataFrame(metrics["per_zone"]).T, use_container_width=True)
-        at = st.slider("Inspect forecast step", 0, len(frame)-1, min(100, len(frame)-1), key="ml_step_inspect")
-        r = frame.iloc[int(at)]
-        for z in range(1,4):
-            st.write(f"Zone {z}: forecast {r[f'predicted_temperature_zone_{z}']:.3f} °C | plant {r[f'true_temperature_zone_{z}']:.3f} °C | sensor {r[f'temperature_zone_{z}']:.3f} °C")
+        st.subheader("Tolerance-based regression accuracy")
+        accuracy = pd.DataFrame([
+            {"Error tolerance": key.replace("within_", "±").replace("_degC", " °C"),
+             "Accuracy (%)": 100 * value}
+            for key, value in metrics["tolerance_accuracy"].items()
+        ])
+        st.dataframe(accuracy, hide_index=True, use_container_width=True)
+        at = st.slider("Inspect forecast step", 0, len(frame)-1, min(window + 20, len(frame)-1), key="ml_step_inspect")
+        sample = frame.iloc[int(at)]
+        for z in range(1, 4):
+            st.write(
+                f"Zone {z}: model {sample[f'predicted_temperature_zone_{z}']:.3f} °C | "
+                f"filtered sensor {sample[f'smoothed_temperature_zone_{z}']:.3f} °C | "
+                f"raw sensor {sample[f'temperature_zone_{z}']:.3f} °C | "
+                f"latent plant {sample[f'true_temperature_zone_{z}']:.3f} °C"
+            )
     with tab2:
         for columns, title in [
             ([f"fan_{i}_pwm" for i in range(1,4)], "Fan PWM commands (%)"),
@@ -274,6 +381,13 @@ def render_live_model_lab(app_dir: Path, data_root: Path):
         fig.update_layout(template="plotly_dark", height=320)
         st.plotly_chart(fig, use_container_width=True)
 
-    st.download_button("Download model-in-the-loop run as CSV", frame.to_csv(index=False).encode(),
-                       "cooling_model_in_loop_run.csv", "text/csv")
-    st.caption("One-step-ahead synthetic model evaluation, not physical hardware telemetry, MPC actuation or safety certification.")
+    st.download_button(
+        "Download model-in-the-loop run as CSV",
+        frame.to_csv(index=False).encode(),
+        "cooling_model_in_loop_run.csv",
+        "text/csv",
+    )
+    st.caption(
+        "One-step-ahead synthetic model evaluation, not physical hardware telemetry, "
+        "MPC actuation or safety certification."
+    )
