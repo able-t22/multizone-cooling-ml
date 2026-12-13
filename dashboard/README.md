@@ -6,44 +6,52 @@ Streamlit analytics and interactive simulation dashboard for the 3-zone / 3-fan 
 
 From the repository root:
 
-```powershell
+\`\`\`powershell
 git checkout feature/streamlit-research-dashboard
 py dashboard/install_and_run.py
-```
+\`\`\`
 
-The installer creates an isolated Python environment, extracts the dashboard, installs Streamlit/Plotly plus the scikit-learn/joblib versions compatible with the saved Ridge model, applies the Live Model-in-the-Loop workspace, and starts Streamlit.
+The installer creates an isolated Python environment, extracts the dashboard, installs Streamlit/Plotly plus the scikit-learn/joblib versions used by the serialized model, applies the Live Model-in-the-Loop workspace, and starts Streamlit.
 
 Open the local URL printed in the terminal (normally http://localhost:8501).
+
+Install [GitHub CLI](https://cli.github.com/) and authenticate once with \`gh auth login\`. The installer downloads the latest successful research outputs, including the separately audited noise-aware model from the \`research/model-generalization-evaluation\` branch.
 
 ## Workspaces
 
 - **Live Simulation Lab**: interactive simulator controls, animated replay, fan RPM/PWM, workload and thermal maps.
-- **Live Model-in-the-Loop**: loads the actual `thermal_ridge.joblib` trained by the Nightly Research Validation workflow (or reproduces the repository's StandardScaler + Ridge training on the prepared clean dataset if the model file is unavailable).
-- **Thermal Explorer, Scenario Lab, Fan Coupling, Model Diagnostics, Seed Sweep, Online Adaptation, Closed-Loop MPC, N−1 Safety, Dataset & Reports**: multiple interactive Plotly visualisations of the recorded experiment artifacts.
+- **Live Model-in-the-Loop**: calls the saved trained predictor at each step, forecasts the next filtered temperature state and compares it with the independently advanced simulator.
+- **Thermal Explorer, Scenario Lab, Fan Coupling, Model Diagnostics, Seed Sweep, Online Adaptation, Closed-Loop MPC, N−1 Safety, Dataset & Reports**: interactive Plotly views of recorded experiment artifacts.
 
-## Enabling predictions from your trained model
+## Model quality and overfitting evidence
 
-The Live Model-in-the-Loop page searches for:
+The current audited model is \`ridge_alpha_0.1\`, trained to predict the next-step change in a **causal 7-sample trailing moving-average temperature signal**. It was evaluated across five simulator seeds, 250 independent runs and 123,000 post-filter samples. Run groups were isolated: 200 runs for training/model selection and 50 untouched runs for final testing. Model selection used four-fold GroupKFold on training runs only.
 
-1. `dashboard_data/core/models/thermal_ridge.joblib`
-2. The prepared `dashboard_data/core/data/processed/clean_dataset.csv` (used for fallback retraining when the serialized model is missing).
+Held-out synthetic-simulator results:
 
-To download the latest successful research artifacts automatically, install [GitHub CLI](https://cli.github.com/) and authenticate once:
+| Metric | Result |
+|---|---:|
+| Train-fold MAE | 0.02084 °C/step |
+| Cross-validation MAE | 0.02085 °C/step |
+| Held-out test MAE | 0.02074 °C/step |
+| Held-out test RMSE | 0.02692 °C/step |
+| Held-out R² | 0.7624 |
+| Train/validation relative gap | 0.024% |
+| Improvement over filtered persistence baseline | 53.7% lower MAE |
+| Tolerance score within ±0.05 °C/step | 94.25% |
 
-```powershell
-gh auth login
-```
+The tolerance score is not generic classification accuracy. It means 94.25% of held-out zone-step forecasts were within ±0.05 °C/step of the next filtered-sensor target. The audit found no material overfitting: training, cross-validation and held-out errors are very close.
 
-The setup script attempts to run `Download_Research_Data.ps1` when neither the trained model nor clean dataset is present. You can also execute that script manually from the extracted dashboard folder. If you skip the download and no clean dataset is present, the plant-only Live Simulation Lab still works, but model predictions cannot be shown until the trained model or dataset is available.
+**Important target distinction:** this model forecasts the moving-average sensor trend, not the raw instantaneous sensor reading. Its MAE must not be compared directly with raw one-step MAE as if the targets were identical. A seven-sample moving average suppresses sensor noise, but it also delays and attenuates sudden transients. Retain hard safety thresholds and fan-failure interlocks on raw sensor readings; never rely on the smoothed model alone for safety.
 
-## How model predictions are calculated
+Read the complete audit report and plots in the GitHub Actions artifact produced by the Model Generalization Audit workflow.
 
-At simulation step *t*, the fitted Ridge model receives the same 13 inputs used by the repository training script: three zone temperatures, three current fan RPM values, three lagged fan RPM values, three zone workloads and ambient temperature. It predicts the temperature change for the next step. The simulator then advances independently, and the forecast is compared with its next true state. MAE, RMSE and per-zone residual charts are calculated from those aligned forecasts. Fan failures, workload changes and fan command profiles can be injected interactively.
+## How the live model page works
 
-This is genuine inference from the repository's trained predictor, but the validation plant is still synthetic. It is a one-step-ahead open-loop experiment, not MPC actuation, live hardware telemetry, or a safety certification.
+The Live Model-in-the-Loop page uses the same seven-sample trailing filter and next-step workload alignment as the audited model. It predicts a change in the filtered signal before the simulator advances, then scores the forecast against the next filtered sensor state. It also shows raw sensor readings and latent simulator temperature separately for visual context.
 
-## Visualisations
+The dashboard may show a brief warm-up period before forecasts start because the model requires seven sensor samples to construct its trailing input window.
 
-The dashboard uses line and area charts, grouped bars, scatter and parity plots, histograms, heatmaps, 3D trajectories, parallel coordinates, error curves and controller comparisons. It is not limited to box plots.
+## Scope and limitations
 
-All simulation results remain synthetic until the model and plant are validated against instrumented hardware.
+All results are synthetic simulation evidence, not physical hardware measurements or a safety certification. The live workspace is an on-demand open-loop prediction experiment, not a hardware connection or an MPC actuator. Before hardware use, validate sensor calibration, workload timing, fan-RPM feedback, model drift and raw-sensor safety interlocks on an instrumented prototype.
