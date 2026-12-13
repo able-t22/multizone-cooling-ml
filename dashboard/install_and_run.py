@@ -10,6 +10,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 BUNDLE = HERE / "dashboard_source_bundle.zip.b64"
+BUNDLE_PARTS = sorted(HERE.glob("dashboard_source_bundle.part*"))
 APP_DIR = HERE / "app"
 VENV_DIR = APP_DIR / ".venv"
 
@@ -25,11 +26,14 @@ def install_source() -> None:
     if app_file.exists():
         print(f"Dashboard source already extracted: {APP_DIR}")
         return
-    if not BUNDLE.exists():
-        raise FileNotFoundError(f"Source bundle is missing: {BUNDLE}")
+    if BUNDLE.exists():
+        encoded = BUNDLE.read_text(encoding="ascii").strip()
+    elif BUNDLE_PARTS:
+        encoded = "".join(part.read_text(encoding="ascii").strip() for part in BUNDLE_PARTS)
+    else:
+        raise FileNotFoundError(f"Source bundle parts are missing beside {__file__}")
 
     APP_DIR.mkdir(parents=True, exist_ok=True)
-    encoded = BUNDLE.read_text(encoding="ascii").strip()
     archive_bytes = base64.b64decode(encoded, validate=True)
     archive_path = HERE / "dashboard_source_bundle.zip"
     archive_path.write_bytes(archive_bytes)
