@@ -459,6 +459,7 @@ def run_audit(
         "targets": TARGETS,
         "model_name": selected_name,
         "temperature_filter_window": int(window),
+        "workload_alignment": "next_step",
         "target_definition": "next-step change in causal trailing moving-average temperature",
         "prediction_horizon_steps": 1,
         "evidence_type": "synthetic_simulation_only",
