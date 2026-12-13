@@ -78,7 +78,7 @@ def prepare_environment() -> Path:
     )
     # Match the serialization environment used for thermal_ridge.joblib.
     subprocess.run(
-        [str(py), "-m", "pip", "install", "scikit-learn==1.10.0", "joblib>=1.3"],
+        [str(py), "-m", "pip", "install", "scikit-learn==1.9.1", "joblib>=1.3"],
         check=True,
     )
     return py
