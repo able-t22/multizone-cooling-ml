@@ -390,3 +390,40 @@ def test_aau_download_rejects_archive_with_wrong_checksum(tmp_path: Path, monkey
     with pytest.raises(RuntimeError, match="checksum mismatch"):
         pipeline.download_aau_dataset()
     assert not (tmp_path / "raw" / "aau_field" / "AAU.tar.xz").exists()
+
+
+def test_multi_horizon_targets_never_cross_independent_run_boundaries():
+    import numpy as np
+    from real_world_thermal.horizon_analysis import add_runwise_horizon_targets
+    from real_world_thermal.pipeline import BMC_ZONES
+
+    timestamps_a = pd.to_datetime([
+        "2025-01-01T00:00:00Z",
+        "2025-01-01T00:00:30Z",
+        "2025-01-01T00:01:00Z",
+        "2025-01-01T00:01:30Z",
+    ])
+    timestamps_b = pd.to_datetime([
+        "2025-01-01T00:02:00Z",
+        "2025-01-01T00:02:30Z",
+        "2025-01-01T00:03:00Z",
+    ])
+    frame = pd.DataFrame({
+        "run_id": ["run-a"] * 4 + ["run-b"] * 3,
+        "timestamp": list(timestamps_a) + list(timestamps_b),
+        **{
+            zone: [40.0, 41.0, 42.0, 43.0, 30.0, 31.0, 33.0]
+            for zone in BMC_ZONES
+        },
+    })
+
+    result = add_runwise_horizon_targets(
+        frame, horizons_seconds=[60], tolerance_seconds=0,
+    )
+    run_a_last = result[(result["run_id"] == "run-a")].iloc[-1]
+    run_b_first = result[(result["run_id"] == "run-b")].iloc[0]
+
+    # The last observation in run-a must not use a future value from run-b.
+    assert np.isnan(run_a_last["target_delta_60s_Cpu1_Temp"])
+    # The first observation in run-b can use only run-b's own future row.
+    assert run_b_first["target_delta_60s_Cpu1_Temp"] == 3.0
