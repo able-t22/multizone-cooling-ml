@@ -14,6 +14,8 @@ This is a separate research pipeline. It does not replace or modify the syntheti
 
 Important scope: CPU and chipset sensors are four measured server-component locations. They are not the same as three independent zones in the proposed enclosure. Results are labelled as a measured-server benchmark and must not be presented as validation of the patent's exact three-zone geometry.
 
+**Sensor-unit normalisation:** the upstream BMC collector formats Redfish values using `Value * 10**Scale`, but the exported CSV files do not retain the per-sensor Scale metadata. The files show run-level powers-of-ten differences for temperature and PSU channels. The pipeline therefore applies explicit magnitude-based divisors (temperature, PSU power, voltage and current), stores the divisors in each run's `unit_normalization_json`, and includes the choices in the metrics report. These inferred engineering-unit conversions require confirmation against the original BMC sensor metadata before hardware engineering use. Fan mode remains categorical because fixed PWM values and PID temperature set-points are different quantities.
+
 ## 2. AAU measured server-room field dataset (separate facility-level benchmark)
 
 - Source: https://zenodo.org/records/24831920
