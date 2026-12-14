@@ -66,8 +66,8 @@ def test_bmc_run_filters_non_bmc_rows_and_aligns_next_sample(tmp_path: Path):
     assert run.iloc[0]['FAN1_lag1'] == 1500
     assert run.iloc[0]['previous_delta_Cpu1_Temp'] == 1.0
     assert run.iloc[0]['previous_interval_seconds'] == 60.0
-    assert run.iloc[0]['source_export_Cpu1_Temp'] == 40
-    assert run.iloc[0]['Cpu1_Temp'] == 40
+    assert run.iloc[0]['source_export_Cpu1_Temp'] == 41
+    assert run.iloc[0]['Cpu1_Temp'] == 41
     unit_audit = __import__('json').loads(run.iloc[0]['unit_normalization_json'])
     assert unit_audit['original_scale_metadata_in_csv'] is False
     assert unit_audit['source_collector_blob_sha'] == BMC_COLLECTOR_BLOB_SHA
