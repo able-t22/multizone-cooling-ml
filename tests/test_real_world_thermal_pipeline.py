@@ -577,6 +577,7 @@ def test_enclosure_pipeline_orchestrates_five_seeds_for_both_horizons(tmp_path: 
         kwargs["output_dir"].mkdir(parents=True, exist_ok=True)
         return {
             "selected_model": "ridge_alpha_1.0",
+            "evidence_type": "test enclosure telemetry",
             "independent_runs": 5,
             "train_runs": run_ids[:4],
             "test_runs": run_ids[4:],
