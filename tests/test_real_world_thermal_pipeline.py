@@ -574,6 +574,7 @@ def test_enclosure_pipeline_orchestrates_five_seeds_for_both_horizons(tmp_path: 
 
     def fake_benchmark(frame, **kwargs):
         calls.append((kwargs["dataset_name"], kwargs["seed"]))
+        kwargs["output_dir"].mkdir(parents=True, exist_ok=True)
         return {
             "selected_model": "ridge_alpha_1.0",
             "independent_runs": 5,
