@@ -40,4 +40,16 @@ Outputs:
 - `enclosure_temperature_transitions.csv` — prepared transition rows;
 - `enclosure_preparation_audit.json` — source SHA-256, row/run counts, excluded rows, sample intervals and evidence limitations.
 
-This prepares actual enclosure telemetry for subsequent model training. It does **not** train a model, verify calibration, write to actuators, or validate safety. The three-zone CSV must still be collected, calibrated and reviewed before the measured-enclosure model can be trained or connected to MPC.
+## Train a measured-enclosure baseline
+
+After collecting at least five independent, calibrated runs with sufficient samples, run:
+
+```bash
+python -m real_world_thermal.enclosure_pipeline path/to/enclosure_telemetry.csv
+```
+
+Use `--output-dir` to choose an output folder. The training pipeline evaluates the next-observation and (when enough 60-second labels exist) approximately 60-second targets with run-disjoint GroupKFold model selection. Zero-change persistence competes against Ridge, ExtraTrees, Random Forest and gradient boosting during grouped CV. The saved report includes held-out errors, persistence comparison, candidate CV results and a model bundle.
+
+A single 80:20 grouped holdout is an initial baseline, not sufficient acceptance for control. Before MPC integration, repeat across several independent split seeds, evaluate unseen operating conditions, calibrate multi-step uncertainty on physical runs, and complete the independent safety protocol.
+
+This prepares actual enclosure telemetry for subsequent model training. It does **not** verify calibration, write to actuators, or validate safety. The three-zone CSV must be collected, calibrated and reviewed before the measured-enclosure model can be considered for controller integration.
