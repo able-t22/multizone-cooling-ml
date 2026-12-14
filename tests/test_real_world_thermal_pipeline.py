@@ -298,11 +298,11 @@ def _make_test_aau_tar() -> bytes:
 
     csv_data = (
         "Time;Inlet Temp Avg;Outlet Avg Temp;Cooling Supply Average;"
-        "Cooling Return Average;P_IT;P_DC\\n"
-        "0;24.0;30.0;18.0;25.0;10.0;15.0\\n"
-        "60;24.2;30.2;18.0;25.1;10.2;15.2\\n"
-        "120;24.4;30.3;18.1;25.2;10.3;15.3\\n"
-        "180;24.5;30.4;18.1;25.2;10.4;15.4\\n"
+        "Cooling Return Average;P_IT;P_DC\n"
+        "0;24.0;30.0;18.0;25.0;10.0;15.0\n"
+        "60;24.2;30.2;18.0;25.1;10.2;15.2\n"
+        "120;24.4;30.3;18.1;25.2;10.3;15.3\n"
+        "180;24.5;30.4;18.1;25.2;10.4;15.4\n"
     ).encode("utf-8")
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
