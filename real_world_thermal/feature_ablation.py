@@ -24,9 +24,11 @@ from sklearn.pipeline import Pipeline
 from .pipeline import (
     AAU_FEATURES,
     AAU_HISTORY_FEATURES,
+    AAU_EXTENDED_HISTORY_FEATURES,
     AAU_TARGET,
     BMC_CATEGORICAL,
     BMC_HISTORY_FEATURES,
+    BMC_EXTENDED_HISTORY_FEATURES,
     BMC_NUMERIC_CANDIDATES,
     BMC_ZONES,
     PROCESSED,
@@ -131,6 +133,7 @@ def _evaluate_pair(
     base_numeric: list[str],
     categorical: list[str],
     history_features: list[str],
+    extended_history_features: list[str],
     train: pd.DataFrame,
     test: pd.DataFrame,
     *,
@@ -146,7 +149,8 @@ def _evaluate_pair(
 
     for variant, numeric in (
         ("no_history", base_numeric),
-        ("with_history", base_numeric + history_features),
+        ("history_v1", base_numeric + history_features),
+        ("history_v2", base_numeric + history_features + extended_history_features),
     ):
         y_true, prediction = _fit_predict(train, test, targets, numeric, categorical)
         zero = np.zeros_like(y_true)
@@ -217,22 +221,25 @@ def run_feature_ablation(
     if bmc_path.is_file():
         bmc = pd.read_csv(bmc_path)
         bmc_targets = [f"target_delta_{zone}" for zone in BMC_ZONES]
-        base_numeric = [c for c in BMC_NUMERIC_CANDIDATES if c not in BMC_HISTORY_FEATURES]
+        bmc_history_all = set(BMC_HISTORY_FEATURES + BMC_EXTENDED_HISTORY_FEATURES)
+        base_numeric = [c for c in BMC_NUMERIC_CANDIDATES if c not in bmc_history_all]
         datasets.append(("bmc_one_step", bmc, bmc_targets, base_numeric,
-                         list(BMC_CATEGORICAL), list(BMC_HISTORY_FEATURES), ["seeded_run_holdout"]))
+                         list(BMC_CATEGORICAL), list(BMC_HISTORY_FEATURES),
+                         list(BMC_EXTENDED_HISTORY_FEATURES)))
         horizon_targets = [f"target_delta_60s_{zone}" for zone in BMC_ZONES]
         if all(c in bmc.columns for c in horizon_targets):
             horizon = bmc.dropna(subset=horizon_targets + ["target_60s_actual_interval_seconds"]).copy()
             datasets.append(("bmc_60s", horizon, horizon_targets, base_numeric,
-                             list(BMC_CATEGORICAL), list(BMC_HISTORY_FEATURES), ["seeded_run_holdout"]))
+                             list(BMC_CATEGORICAL), list(BMC_HISTORY_FEATURES),
+                             list(BMC_EXTENDED_HISTORY_FEATURES)))
     if aau_path.is_file():
         aau = pd.read_csv(aau_path)
         datasets.append(("aau_inlet", aau, list(AAU_TARGET), list(AAU_FEATURES),
-                         [], list(AAU_HISTORY_FEATURES), ["seeded_run_holdout"]))
+                         [], list(AAU_HISTORY_FEATURES), list(AAU_EXTENDED_HISTORY_FEATURES)))
 
     summary_rows: list[dict[str, Any]] = []
     run_rows: list[dict[str, Any]] = []
-    for dataset_name, frame, targets, base_numeric, categorical, history, _ in datasets:
+    for dataset_name, frame, targets, base_numeric, categorical, history, extended in datasets:
         if frame["run_id"].nunique() < 5:
             continue
         groups = frame["run_id"].astype(str)
@@ -242,7 +249,7 @@ def run_feature_ablation(
             train = frame.iloc[train_idx].reset_index(drop=True)
             test = frame.iloc[test_idx].reset_index(drop=True)
             metrics, runs = _evaluate_pair(
-                dataset_name, frame, targets, base_numeric, categorical, history,
+                dataset_name, frame, targets, base_numeric, categorical, history, extended,
                 train, test, split_name="seeded_run_holdout", split_value="all",
                 seed=int(seed),
             )
@@ -256,7 +263,8 @@ def run_feature_ablation(
         bmc["workload_family"] = bmc["workload_label"].map(canonical_workload_family)
         bmc["fan_family"] = bmc["fan_mode"].map(canonical_fan_family)
         targets = [f"target_delta_{zone}" for zone in BMC_ZONES]
-        base_numeric = [c for c in BMC_NUMERIC_CANDIDATES if c not in BMC_HISTORY_FEATURES]
+        bmc_history_all = set(BMC_HISTORY_FEATURES + BMC_EXTENDED_HISTORY_FEATURES)
+        base_numeric = [c for c in BMC_NUMERIC_CANDIDATES if c not in bmc_history_all]
         for dimension in ("workload_family", "fan_family"):
             run_metadata = bmc[["run_id", dimension]].drop_duplicates("run_id")
             counts = run_metadata.groupby(dimension)["run_id"].nunique()
@@ -275,8 +283,9 @@ def run_feature_ablation(
                     continue
                 metrics, runs = _evaluate_pair(
                     f"bmc_{dimension}", bmc, targets, base_numeric, list(BMC_CATEGORICAL),
-                    list(BMC_HISTORY_FEATURES), train, test,
-                    split_name="leave_one_category_out", split_value=str(category), seed=None,
+                    list(BMC_HISTORY_FEATURES), list(BMC_EXTENDED_HISTORY_FEATURES),
+                    train, test, split_name="leave_one_category_out",
+                    split_value=str(category), seed=None,
                 )
                 summary_rows.extend(metrics)
                 run_rows.extend(runs)
@@ -320,7 +329,9 @@ def run_feature_ablation(
         f"- Fixed estimator: Ridge(alpha={MODEL_ALPHA:g}).",
         f"- Run-wise split seeds: {', '.join(str(seed) for seed in seeds)}.",
         f"- Category holdout minimum: {min_category_runs} independent runs.",
-        "- History features are strictly backward-looking; future targets are not predictors.",
+        "- History v1 uses previous-sample temperature deltas and elapsed interval.",
+        "- History v2 adds per-second temperature/fan RPM slopes and two-observation deltas/slopes, all from past/current samples only.",
+        "- Future targets and the next-observation interval are never used as predictors.",
         "- This paired fixed-estimator study isolates feature-set sensitivity; it is not a model-selection result.",
         "- The primary grouped-CV benchmark remains the model-selection result.",
         "",
