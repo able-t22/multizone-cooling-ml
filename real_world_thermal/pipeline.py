@@ -526,6 +526,13 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             # sep=None lets the Python engine infer comma, semicolon or tab exports.
             frame = pd.read_csv(path, sep=None, engine="python", comment="#")
             frame.columns = [_normalise_aau_column_name(c) for c in frame.columns]
+            file_record["raw_rows"] = int(len(frame))
+            file_record["observed_columns"] = [str(column) for column in frame.columns[:40]]
+            time_column = frame["Time"] if "Time" in frame.columns else None
+            file_record["sample_time_values"] = (
+                [str(value) for value in time_column.head(5).tolist()]
+                if time_column is not None else []
+            )
             rename = {}
             for column in frame.columns:
                 canonical = aliases.get(column.casefold())
@@ -544,9 +551,18 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
                                     "observed_columns": [str(c) for c in frame.columns[:30]]})
                 continue
             frame["timestamp"] = pd.to_datetime(frame["Time"], errors="coerce", utc=True, dayfirst=True)
+            file_record["parsed_timestamp_rows"] = int(frame["timestamp"].notna().sum())
+            file_record["parsed_timestamp_examples"] = [
+                str(value) for value in frame["timestamp"].dropna().head(5).tolist()
+            ]
             for column in AAU_FEATURES:
                 frame[column] = pd.to_numeric(frame[column], errors="coerce")
+            file_record["numeric_inlet_rows"] = int(frame["Inlet Temp. Avg."].notna().sum())
+            file_record["inlet_temperature_examples"] = [
+                float(value) for value in frame["Inlet Temp. Avg."].dropna().head(5).tolist()
+            ]
             frame = frame.dropna(subset=["timestamp", "Inlet Temp. Avg."]).sort_values("timestamp")
+            file_record["rows_after_timestamp_and_inlet_filter"] = int(len(frame))
             frame = frame.drop_duplicates(subset=["timestamp"], keep="last")
             if len(frame) < 4:
                 reason = "fewer than four valid timestamped measurements"
@@ -559,7 +575,13 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
                 frame["timestamp"].shift(-1) - frame["timestamp"]
             ).dt.total_seconds()
             frame = frame.dropna(subset=AAU_TARGET + ["target_interval_seconds"])
+            file_record["rows_with_adjacent_target"] = int(len(frame))
+            if len(frame):
+                file_record["target_interval_min_seconds_before_filter"] = float(frame["target_interval_seconds"].min())
+                file_record["target_interval_median_seconds_before_filter"] = float(frame["target_interval_seconds"].median())
+                file_record["target_interval_max_seconds_before_filter"] = float(frame["target_interval_seconds"].max())
             frame = frame[frame["target_interval_seconds"].between(0.1, 86400)]
+            file_record["rows_after_interval_filter"] = int(len(frame))
             if len(frame):
                 selected = ["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]
                 runs.append(frame[selected])
