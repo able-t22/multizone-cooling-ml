@@ -60,6 +60,9 @@ BMC_TEMPERATURE_COLUMNS = (
 BMC_POWER_COLUMNS = ["PSU1_Total_Power", "PSU2_Total_Power"]
 BMC_VOLTAGE_COLUMNS = ["PSU1_VIN", "PSU2_VIN"]
 BMC_CURRENT_COLUMNS = ["PSU1_CIN", "PSU2_CIN"]
+BMC_UNIT_AUDIT_COLUMNS = (
+    BMC_TEMPERATURE_COLUMNS + BMC_POWER_COLUMNS + BMC_VOLTAGE_COLUMNS + BMC_CURRENT_COLUMNS
+)
 BMC_HISTORY_FEATURES = (
     ["previous_interval_seconds"] +
     [f"previous_delta_{column}" for column in BMC_ZONES]
@@ -163,6 +166,10 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
         "files_reused_from_cache": len(skipped),
         "downloaded_bytes_or_cached_bytes": bytes_total,
         "inventory_entries_with_scenario_metadata": len(inventory),
+        "collector_source": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
+        "collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
+        "collector_scale_transform": BMC_SCALE_TRANSFORM,
+        "collector_persists_original_scale_metadata": False,
         "license": "MIT; cite the upstream repository and dataset paper in research outputs",
     }
 
@@ -232,18 +239,22 @@ def read_bmc_export(path: Path) -> pd.DataFrame:
 
 
 def _normalise_bmc_sensor_scales(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Convert clearly scaled Redfish exports to engineering units.
+    """Apply an auditable magnitude heuristic to already-scaled BMC exports.
 
-    The upstream collector writes Redfish Value * 10**Scale into InfluxDB.
-    Historical runs show powers-of-ten differences for the same sensor
-    families. Factors are inferred from run-level median magnitude and broad
-    physical plausibility ranges, and the selected factors are retained in
-    the data. The original Redfish Scale metadata is not present in the CSV,
-    so this is a documented, auditable inference rather than an exact recovery
-    of original sensor metadata.
+    The pinned upstream collector reads OpenBMC /xyz/openbmc_project/sensors/enumerate
+    and stores round(Value * 10**Scale, 2) in InfluxDB. It does not store the original
+    per-reading Scale in the Influx line protocol, so the exported CSV cannot exactly
+    reconstruct it. Run-wise divisors below are inferred from the exported magnitude
+    and broad engineering ranges. They are not a substitute for original BMC metadata.
     """
     normalised = frame.copy()
-    scales: dict[str, float] = {}
+    scales: dict[str, Any] = {
+        "source_collector": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
+        "source_collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
+        "source_scale_transform_before_export": BMC_SCALE_TRANSFORM,
+        "original_scale_metadata_in_csv": False,
+        "divisors_are_inferred": True,
+    }
 
     core = normalised[[c for c in BMC_ZONES if c in normalised]].apply(
         pd.to_numeric, errors="coerce"
@@ -329,6 +340,16 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
             frame[column] = np.nan
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
 
+    # Preserve the numeric values exactly as exported by InfluxDB before
+    # applying inferred engineering-unit divisors. These columns are audit-only
+    # and are deliberately excluded from model feature lists.
+    raw_export_columns = []
+    for column in BMC_UNIT_AUDIT_COLUMNS:
+        if column in frame.columns:
+            audit_column = f"source_export_{column}"
+            frame[audit_column] = frame[column].copy()
+            raw_export_columns.append(audit_column)
+
     frame, unit_scales = _normalise_bmc_sensor_scales(frame)
     frame = frame.dropna(subset=BMC_ZONES + BMC_FANS + ["Inlet_Temp"]).copy()
     if len(frame) < 4:
@@ -378,6 +399,7 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
          "unit_normalization_json", "target_interval_seconds",
          "target_60s_actual_interval_seconds"] +
         [c for c in BMC_NUMERIC_CANDIDATES if c in frame.columns] +
+        raw_export_columns +
         target_columns + [f"target_delta_60s_{zone}" for zone in BMC_ZONES]
     ))
     result = frame[keep].reset_index(drop=True)
@@ -447,7 +469,16 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
         "rows": int(len(dataset)),
         "independent_runs": int(dataset["run_id"].nunique()),
         "files_included": int(len(all_runs)),
-        "unit_normalization_method": "run-wise magnitude heuristic; original Redfish Scale is not present in exported CSV",
+        "unit_normalization_method": "run-wise magnitude heuristic; original OpenBMC Scale is not present in exported CSV",
+        "unit_scale_provenance": {
+            "collector_source": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
+            "collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
+            "collector_transform": BMC_SCALE_TRANSFORM,
+            "scale_metadata_retained_in_export": False,
+            "normalization_divisors_are_inferred": True,
+            "raw_export_columns_preserved": [f"source_export_{column}" for column in BMC_UNIT_AUDIT_COLUMNS],
+            "engineering_note": "Confirm original per-sensor Scale and ReadingUnits against the BMC before using these inferred values for hardware engineering.",
+        },
         "temperature_export_divisor_run_counts": temperature_divisor_counts,
         "unit_scales_by_run": unit_scales_by_run,
         "files_skipped": skipped,
@@ -1178,7 +1209,7 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         "- BMC fan RPM is measured, but the public dataset does not provide a controlled N−1 failure experiment for every fan.",
         "- The dataset's file-level fan/workload labels are metadata from the upstream inventory, not direct measured workload telemetry for every row.",
         "- The next-observation target uses the source sampling interval; it is not a fixed one-second temperature rate.",
-        "- The upstream collector writes Redfish Value multiplied by 10**Scale. The public CSV no longer retains each original Scale value. Historical files contain powers-of-ten differences; this pipeline infers and records per-run temperature, power, voltage and current divisors from physical-range checks. These inferred conversions must be verified against the source hardware metadata before engineering use.",
+        "- The pinned upstream collector reads OpenBMC /xyz/openbmc_project/sensors/enumerate and writes round(Value * 10**Scale, 2) to InfluxDB. The CSV export does not preserve the original per-sensor Scale or ReadingUnits, so exact reconstruction is impossible from this export alone. This pipeline preserves source_export_* columns and records its inferred divisors; verify them against original BMC sensor metadata before hardware engineering.",
         "- PWM fan settings and PID temperature set-points are kept categorical because they are not the same physical quantity.",
         "- A model trained on one server should not be represented as universally transferable to other enclosures without external validation.",
         "- The AAU field dataset is evaluated separately because it has facility-level temperatures and power but no individual fan RPM inputs.",
