@@ -492,7 +492,8 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
 
 def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
     inventory_path = raw_dir / "upstream_inventory.json"
-    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))["inventory"] if inventory_path.exists() else {}
+    inventory_metadata = json.loads(inventory_path.read_text(encoding="utf-8")) if inventory_path.exists() else {}
+    inventory = inventory_metadata.get("readme_inventory", inventory_metadata.get("inventory", {}))
     all_runs, skipped, file_audit = [], [], []
     source_files = sorted(raw_dir.glob("*.csv"))
     for path in source_files:
