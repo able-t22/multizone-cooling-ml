@@ -441,3 +441,60 @@ def test_zero_change_persistence_is_a_valid_multioutput_model_candidate():
     assert prediction.shape == (2, 2)
     assert np.array_equal(prediction, np.zeros((2, 2)))
     assert "zero_change_persistence" in build_candidates()
+
+
+def test_enclosure_importer_creates_causal_features_and_runlocal_targets(tmp_path: Path):
+    import numpy as np
+    from real_world_thermal.enclosure_telemetry import prepare_enclosure_telemetry
+
+    rows = []
+    run_profiles = {
+        "run-a": (["40", "41", "42", "43"], "2025-01-01"),
+        "run-b": (["30", "31", "33", "36"], "2025-01-02"),
+    }
+    for run_id, (temperatures, date) in run_profiles.items():
+        for index, temperature in enumerate(temperatures):
+            row = {
+                "timestamp_utc": f"{date}T00:{index // 2:02d}:{(index % 2) * 30:02d}Z",
+                "run_id": run_id,
+                "ambient_temperature_c": 24.0,
+                "zone_1_temperature_c": float(temperature),
+                "zone_2_temperature_c": float(temperature) + 1.0,
+                "zone_3_temperature_c": float(temperature) + 2.0,
+                "zone_1_heat_input_w": 100.0,
+                "zone_2_heat_input_w": 110.0,
+                "zone_3_heat_input_w": 120.0,
+                "fan_1_command_pct": 40.0,
+                "fan_2_command_pct": 45.0,
+                "fan_3_command_pct": 50.0,
+                "fan_1_rpm": 1200.0 + index,
+                "fan_2_rpm": 1300.0 + index,
+                "fan_3_rpm": 1400.0 + index,
+            }
+            rows.append(row)
+    source = tmp_path / "enclosure.csv"
+    pd.DataFrame(rows).to_csv(source, index=False)
+
+    prepared, audit = prepare_enclosure_telemetry(
+        source, output_dir=tmp_path / "prepared",
+    )
+
+    assert audit["independent_runs"] == 2
+    assert audit["prepared_transitions"] == 6
+    assert audit["hardware_validation"] is False
+    assert (tmp_path / "prepared" / "enclosure_temperature_transitions.csv").is_file()
+    assert (tmp_path / "prepared" / "enclosure_preparation_audit.json").is_file()
+
+    run_a = prepared[prepared["run_id"] == "run-a"].reset_index(drop=True)
+    run_b = prepared[prepared["run_id"] == "run-b"].reset_index(drop=True)
+    assert run_a.loc[0, "target_delta_zone_1_temperature_c"] == 1.0
+    assert run_a.loc[0, "target_interval_seconds"] == 30.0
+    assert pd.isna(run_a.loc[0, "previous_delta_zone_1_temperature_c"])
+    assert run_a.loc[1, "previous_delta_zone_1_temperature_c"] == 1.0
+    assert abs(run_a.loc[1, "previous_slope_zone_1_temperature_c"] - (1.0 / 30.0)) < 1e-12
+    assert run_a.loc[2, "previous_two_step_interval_seconds"] == 60.0
+    assert run_a.loc[2, "previous_two_step_delta_zone_1_temperature_c"] == 2.0
+    # Last transition in run-a must not reach forward into run-b.
+    assert np.isnan(run_a.loc[2, "target_delta_60s_zone_1_temperature_c"])
+    # First observation in run-b uses only a future value from run-b.
+    assert run_b.loc[0, "target_delta_60s_zone_1_temperature_c"] == 3.0
