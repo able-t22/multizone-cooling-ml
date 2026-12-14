@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import io
 import json
 import math
@@ -58,7 +59,7 @@ BMC_NUMERIC_CANDIDATES = (
     ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp",
      "PSU1_FAN", "PSU2_FAN", "PSU1_Inlet", "PSU2_Inlet",
      "PSU1_Total_Power", "PSU2_Total_Power", "PSU1_VIN", "PSU2_VIN",
-     "PSU1_CIN", "PSU2_CIN", "workload_vm_count", "fan_mode_setting"]
+     "PSU1_CIN", "PSU2_CIN", "workload_vm_count"]
 )
 BMC_CATEGORICAL = ["fan_mode", "governor", "workload_label"]
 AAU_FEATURES = [
@@ -173,12 +174,41 @@ def _fan_mode_value(label: str) -> float:
 
 
 def read_bmc_export(path: Path) -> pd.DataFrame:
-    """Read InfluxDB CSV export (three metadata rows precede the column header)."""
-    frame = pd.read_csv(path, skiprows=3, low_memory=False)
-    frame.columns = [str(c).strip() for c in frame.columns]
-    if "device_id" not in frame.columns or "_time" not in frame.columns:
-        raise ValueError(f"{path.name}: expected InfluxDB device_id and _time columns")
-    frame = frame[frame["device_id"].astype(str).str.lower() == "bmc"].copy()
+    """Read only BMC rows from mixed InfluxDB exports.
+
+    Some exports contain host/VM records whose row widths differ from the
+    BMC schema. Filter BMC rows with csv.reader before constructing a
+    DataFrame, so unrelated telemetry row shapes cannot invalidate BMC data.
+    """
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.reader(handle)
+        for _ in range(3):
+            next(reader, None)
+        header = next(reader, None)
+        if not header:
+            raise ValueError(f"{path.name}: missing InfluxDB CSV header")
+        header = [str(column).strip() for column in header]
+        if "device_id" not in header or "_time" not in header:
+            raise ValueError(f"{path.name}: expected InfluxDB device_id and _time columns")
+        device_index = header.index("device_id")
+        rows = []
+        short_rows = 0
+        long_rows = 0
+        for row in reader:
+            if not row or device_index >= len(row):
+                continue
+            if str(row[device_index]).strip().lower() != "bmc":
+                continue
+            if len(row) < len(header):
+                short_rows += 1
+                row = row + [""] * (len(header) - len(row))
+            elif len(row) > len(header):
+                long_rows += 1
+                row = row[:len(header)]
+            rows.append(row)
+    frame = pd.DataFrame(rows, columns=header)
+    frame.attrs["bmc_short_rows_padded"] = short_rows
+    frame.attrs["bmc_long_rows_truncated"] = long_rows
     if frame.empty:
         return frame
     frame["timestamp"] = pd.to_datetime(frame["_time"], errors="coerce", utc=True)
@@ -242,28 +272,56 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
 def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
     inventory_path = raw_dir / "upstream_inventory.json"
     inventory = json.loads(inventory_path.read_text(encoding="utf-8"))["inventory"] if inventory_path.exists() else {}
-    all_runs, skipped = [], []
-    for path in sorted(raw_dir.glob("*.csv")):
+    all_runs, skipped, file_audit = [], [], []
+    source_files = sorted(raw_dir.glob("*.csv"))
+    for path in source_files:
         try:
+            raw_bmc = read_bmc_export(path)
             run = prepare_bmc_run(path, inventory)
+            row = {
+                "file": path.name,
+                "raw_bmc_rows": int(len(raw_bmc)),
+                "prepared_transitions": int(len(run)),
+                "status": "included" if len(run) else "skipped",
+            }
             if len(run):
                 all_runs.append(run)
             else:
-                skipped.append({"file": path.name, "reason": "no usable BMC rows after required-sensor filtering"})
+                row["reason"] = "no usable transitions after required-sensor and adjacent-sample filtering"
+                skipped.append({"file": path.name, "reason": row["reason"]})
+            file_audit.append(row)
         except Exception as exc:
-            skipped.append({"file": path.name, "reason": str(exc)})
+            reason = f"{type(exc).__name__}: {exc}"
+            skipped.append({"file": path.name, "reason": reason})
+            file_audit.append({
+                "file": path.name, "raw_bmc_rows": None,
+                "prepared_transitions": 0, "status": "error", "reason": reason,
+            })
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    audit = {
+        "source_files_seen": len(source_files),
+        "files_included": len(all_runs),
+        "files_skipped_or_failed": len(skipped),
+        "file_audit": file_audit,
+        "skipped_files": skipped,
+    }
+    (processed_dir / "bmc_preparation_audit.json").write_text(
+        json.dumps(audit, indent=2), encoding="utf-8"
+    )
     if not all_runs:
-        raise RuntimeError("No usable BMC runs were prepared. Inspect raw CSV schemas and sensor columns.")
+        raise RuntimeError(
+            "No usable BMC runs were prepared. See bmc_preparation_audit.json for per-file reasons."
+        )
     dataset = pd.concat(all_runs, ignore_index=True)
     dataset = dataset.sort_values(["run_id", "timestamp"]).reset_index(drop=True)
-    processed_dir.mkdir(parents=True, exist_ok=True)
-    path = processed_dir / "bmc_component_temperature_transitions.csv"
-    dataset.to_csv(path, index=False)
+    dataset.to_csv(processed_dir / "bmc_component_temperature_transitions.csv", index=False)
     run_summary = dataset.groupby("run_id").size()
     intervals = dataset["target_interval_seconds"].dropna()
     metadata = {
+        "source_files_seen": len(source_files),
         "rows": int(len(dataset)),
         "independent_runs": int(dataset["run_id"].nunique()),
+        "files_included": int(len(all_runs)),
         "files_skipped": skipped,
         "median_sample_interval_seconds": float(intervals.median()),
         "p10_sample_interval_seconds": float(intervals.quantile(0.10)),
@@ -273,8 +331,9 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
         "rows_per_run_max": int(run_summary.max()),
         "zones": BMC_ZONES,
         "fan_sensors": BMC_FANS,
-        "target_definition": "next observed BMC sample temperature minus current sample temperature; units °C per recorded transition",
+        "target_definition": "next observed BMC sample temperature minus current BMC sample temperature; units °C per recorded transition",
         "zone_interpretation": "CPU/chipset component sensors within one measured server, not three independent enclosure zones",
+        "preparation_audit": str(processed_dir / "bmc_preparation_audit.json"),
     }
     return dataset, metadata
 
@@ -829,21 +888,32 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
         frame, preparation = prepare_bmc_dataset(raw_dir, PROCESSED)
         print(f"      Prepared {len(frame):,} transitions from {frame.run_id.nunique()} independent runs.")
         print("[3/4] Training and evaluating grouped BMC models...")
-        metrics = run_grouped_benchmark(
-            frame,
-            target_cols=[f"target_delta_{zone}" for zone in BMC_ZONES],
-            numeric_candidates=list(BMC_NUMERIC_CANDIDATES),
-            categorical_candidates=BMC_CATEGORICAL,
-            dataset_name="BMC measured server telemetry",
-            output_dir=OUT / "bmc",
-            include_rls=True,
-            seed=seed,
-        )
-        metrics["preparation"] = preparation
-        metrics["provenance"] = provenance
-        (OUT / "bmc" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
-        write_markdown_report(metrics, OUT / "bmc" / "report.md")
-        overall["datasets"]["bmc"] = metrics
+        try:
+            metrics = run_grouped_benchmark(
+                frame,
+                target_cols=[f"target_delta_{zone}" for zone in BMC_ZONES],
+                numeric_candidates=list(BMC_NUMERIC_CANDIDATES),
+                categorical_candidates=BMC_CATEGORICAL,
+                dataset_name="BMC measured server telemetry",
+                output_dir=OUT / "bmc",
+                include_rls=True,
+                seed=seed,
+            )
+            metrics["preparation"] = preparation
+            metrics["provenance"] = provenance
+            (OUT / "bmc" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+            write_markdown_report(metrics, OUT / "bmc" / "report.md")
+            overall["datasets"]["bmc"] = metrics
+        except Exception as exc:
+            overall["datasets"]["bmc"] = {
+                "status": "training_or_evaluation_failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "preparation": preparation,
+                "provenance": provenance,
+                "prepared_rows": int(len(frame)),
+                "independent_runs": int(frame["run_id"].nunique()),
+                "note": "Inspect bmc_preparation_audit.json before drawing conclusions.",
+            }
 
     if include_aau:
         print("[4/4] Downloading and evaluating the separate AAU measured field dataset...")
