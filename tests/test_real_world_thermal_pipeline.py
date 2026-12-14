@@ -498,3 +498,19 @@ def test_enclosure_importer_creates_causal_features_and_runlocal_targets(tmp_pat
     assert np.isnan(run_a.loc[2, "target_delta_60s_zone_1_temperature_c"])
     # First observation in run-b uses only a future value from run-b.
     assert run_b.loc[0, "target_delta_60s_zone_1_temperature_c"] == 3.0
+
+
+def test_enclosure_training_features_exclude_future_targets_and_ids():
+    from real_world_thermal.enclosure_pipeline import _feature_columns
+    from real_world_thermal.enclosure_telemetry import (
+        SENSOR_FEATURE_COLUMNS,
+    )
+
+    features = _feature_columns()
+    assert set(SENSOR_FEATURE_COLUMNS).issubset(features)
+    assert "previous_interval_seconds" in features
+    assert "previous_two_step_interval_seconds" in features
+    assert any(column.startswith("previous_slope_") for column in features)
+    assert not any(column.startswith("target_") for column in features)
+    assert "run_id" not in features
+    assert "timestamp_utc" not in features
