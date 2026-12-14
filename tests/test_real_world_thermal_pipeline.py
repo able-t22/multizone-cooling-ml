@@ -5,7 +5,7 @@ import pandas as pd
 
 from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
-    _normalise_bmc_sensor_scales,
+    _normalise_bmc_sensor_scales, add_future_horizon_targets,
 )
 
 def test_parse_bmc_inventory_extracts_run_metadata():
@@ -110,3 +110,21 @@ def test_bmc_sensor_scale_normalization_is_recorded_and_converts_units():
     assert normalized["PSU1_CIN"].iloc[0] == 0.6
     assert divisors["temperature_divisor"] == 1000.0
     assert divisors["PSU1_Total_Power_divisor"] == 1000000.0
+
+
+
+def test_sixty_second_targets_use_datetime_timedelta_not_raw_integer_units():
+    times = pd.date_range("2025-01-01T00:00:00Z", periods=10, freq="10s")
+    frame = pd.DataFrame({
+        "timestamp": times,
+        "Cpu1_Temp": [40.0 + i for i in range(10)],
+        "Cpu2_Temp": [41.0 + i for i in range(10)],
+    })
+    result = add_future_horizon_targets(
+        frame, ["Cpu1_Temp", "Cpu2_Temp"],
+        horizon_seconds=60.0, tolerance_seconds=30.0,
+    )
+    assert result["target_60s_actual_interval_seconds"].notna().sum() == 4
+    assert result.loc[0, "target_60s_actual_interval_seconds"] == 60.0
+    assert result.loc[0, "target_delta_60s_Cpu1_Temp"] == 6.0
+    assert result.loc[0, "target_delta_60s_Cpu2_Temp"] == 6.0
