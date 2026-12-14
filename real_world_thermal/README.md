@@ -46,6 +46,8 @@ Useful variants:
 ## What training/evaluation does
 
 - Creates next-observation temperature-change targets from actual recorded time-series.
+- Also builds a separate approximately 60-second horizon using the first measured sample at or after 60 seconds (accepted actual horizon 60–90 seconds), allowing a more control-relevant comparison with the one-step task.
+- Filters one-step BMC transitions to at most 60 seconds so unusually long telemetry gaps do not get treated as ordinary next-sample transitions.
 - Keeps complete source files/runs disjoint between training and held-out testing.
 - Uses GroupKFold only inside the training runs for model selection.
 - Compares Ridge regularisation strengths, ExtraTrees, Random Forest and Histogram Gradient Boosting.
