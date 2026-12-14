@@ -1,0 +1,47 @@
+name: Real-World Thermal ML Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/real-world-thermal-ml
+    paths:
+      - "real_world_thermal/**"
+      - "requirements-real-world.txt"
+      - ".github/workflows/real-world-thermal-ml.yml"
+      - "tests/test_real_world_thermal_pipeline.py"
+
+permissions:
+  contents: read
+
+jobs:
+  train-and-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-real-world.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-real-world.txt pytest
+      - name: Run pipeline unit tests
+        run: python -m pytest tests/test_real_world_thermal_pipeline.py -q
+      - name: Run real-measurement pipeline
+        run: python -m real_world_thermal.pipeline --all
+      - name: Upload measured-data training artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-world-thermal-ml-results
+          path: |
+            real_world_thermal/outputs/**
+            real_world_thermal/data/processed/**
+          if-no-files-found: warn
+          retention-days: 90

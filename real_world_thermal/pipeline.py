@@ -1,0 +1,923 @@
+"""Automated real-world thermal telemetry ingestion, training and evaluation.
+
+Run from the repository root:
+    python -m real_world_thermal.pipeline --all
+
+Raw third-party datasets are downloaded at runtime and are never committed.
+The BMC benchmark uses measured server component temperatures and fan RPM.
+The AAU benchmark is a separate facility-level thermal/power dataset without fan RPM.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import io
+import json
+import math
+import re
+import sys
+import tarfile
+import time
+from pathlib import Path
+from typing import Any
+
+import joblib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import requests
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import ExtraTreesRegressor, RandomForestRegressor
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import GroupKFold, GroupShuffleSplit
+from sklearn.multioutput import MultiOutputRegressor
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = Path(__file__).resolve().parent / "outputs"
+RAW = Path(__file__).resolve().parent / "data" / "raw"
+PROCESSED = Path(__file__).resolve().parent / "data" / "processed"
+
+# Pin the BMC repository revision so repeated runs use a stable upstream snapshot.
+BMC_REPO = "arealuser/bmcdata"
+BMC_COMMIT = "24904fa9a9bac49a3f6f3198bb04e1be5e2707ea"
+BMC_API = f"https://api.github.com/repos/{BMC_REPO}/contents/data?ref={BMC_COMMIT}"
+BMC_README = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/README.md"
+AAU_RECORD_ID = "24831920"
+AAU_RECORD_URL = f"https://zenodo.org/api/records/{AAU_RECORD_ID}"
+
+BMC_ZONES = ["Cpu1_Temp", "Cpu2_Temp", "Chipset_Temp", "Chipset2_Temp"]
+BMC_FANS = ["FAN1", "FAN2", "FAN3", "FAN4"]
+BMC_NUMERIC_CANDIDATES = (
+    BMC_ZONES + BMC_FANS + [f"{c}_lag1" for c in BMC_FANS] +
+    ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp",
+     "PSU1_FAN", "PSU2_FAN", "PSU1_Inlet", "PSU2_Inlet",
+     "PSU1_Total_Power", "PSU2_Total_Power", "PSU1_VIN", "PSU2_VIN",
+     "PSU1_CIN", "PSU2_CIN", "workload_vm_count", "fan_mode_setting"]
+)
+BMC_CATEGORICAL = ["fan_mode", "governor", "workload_label"]
+AAU_FEATURES = [
+    "Inlet Temp. Avg.", "Outlet Temp. Avg.", "Cooling Supply Avg.",
+    "Cooling Return Avg.", "PIT", "PDC"
+]
+AAU_TARGET = ["target_delta_inlet_temperature"]
+
+SESSION = requests.Session()
+SESSION.headers.update({"User-Agent": "multizone-cooling-real-world-research/1.0"})
+
+
+def _get(url: str, *, timeout: int = 90, attempts: int = 4) -> requests.Response:
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            response = SESSION.get(url, timeout=timeout)
+            response.raise_for_status()
+            return response
+        except Exception as exc:
+            last_error = exc
+            if attempt + 1 < attempts:
+                time.sleep(2 ** attempt)
+    raise RuntimeError(f"Download failed after {attempts} attempts: {url}: {last_error}")
+
+
+def parse_bmc_inventory(readme_text: str) -> dict[str, dict[str, str]]:
+    """Read run-level fan/workload metadata from the upstream README table."""
+    metadata: dict[str, dict[str, str]] = {}
+    in_inventory = False
+    for line in readme_text.splitlines():
+        if "Dataset Inventory" in line:
+            in_inventory = True
+            continue
+        if in_inventory and line.startswith("## ") and "Dataset Inventory" not in line:
+            break
+        if not in_inventory or ".csv" not in line or not line.strip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 4 or not re.fullmatch(r"\d{12}\.csv", cells[0]):
+            continue
+        metadata[cells[0]] = {
+            "fan_mode": cells[1] or "unknown",
+            "governor": cells[2] or "unknown",
+            "workload_label": cells[3] or "unknown",
+        }
+    return metadata
+
+
+def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[Path, dict[str, Any]]:
+    """Download upstream measured BMC telemetry CSVs and their source metadata."""
+    target = RAW / "bmc"
+    target.mkdir(parents=True, exist_ok=True)
+    readme = _get(BMC_README).text
+    inventory = parse_bmc_inventory(readme)
+    listing = _get(BMC_API).json()
+    files = [item for item in listing if item.get("type") == "file" and item.get("name", "").endswith(".csv")]
+    files.sort(key=lambda item: item["name"])
+    if max_files > 0:
+        files = files[:max_files]
+    downloaded, skipped, bytes_total = [], [], 0
+    for item in files:
+        name = item["name"]
+        destination = target / name
+        if destination.exists() and not refresh and destination.stat().st_size == item.get("size"):
+            skipped.append(name)
+            bytes_total += destination.stat().st_size
+            continue
+        url = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/data/{name}"
+        response = _get(url)
+        destination.write_bytes(response.content)
+        downloaded.append(name)
+        bytes_total += len(response.content)
+    metadata_path = target / "upstream_inventory.json"
+    metadata_path.write_text(json.dumps({
+        "source_repository": f"https://github.com/{BMC_REPO}",
+        "source_commit": BMC_COMMIT,
+        "license": "MIT (upstream repository license; retain attribution)",
+        "inventory": inventory,
+        "files": [item["name"] for item in files],
+    }, indent=2), encoding="utf-8")
+    return target, {
+        "source": f"https://github.com/{BMC_REPO}",
+        "commit": BMC_COMMIT,
+        "files_available": len(files),
+        "files_downloaded_this_run": len(downloaded),
+        "files_reused_from_cache": len(skipped),
+        "downloaded_bytes_or_cached_bytes": bytes_total,
+        "inventory_entries_with_scenario_metadata": len(inventory),
+        "license": "MIT; cite the upstream repository and dataset paper in research outputs",
+    }
+
+
+def _workload_vm_count(label: str) -> float:
+    match = re.search(r"(\d+)\s*VMs?", label, flags=re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    if "idle" in label.lower():
+        return 0.0
+    return float("nan")
+
+
+def _fan_mode_value(label: str) -> float:
+    """Return the recorded numeric setting; the categorical mode stays separate."""
+    match = re.search(r"(\d+(?:\.\d+)?)\s*/\s*255", label)
+    if match:
+        return 100.0 * float(match.group(1)) / 255.0
+    match = re.search(r"\bPID\s+(\d+(?:\.\d+)?)", label, flags=re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    return float("nan")
+
+
+def read_bmc_export(path: Path) -> pd.DataFrame:
+    """Read InfluxDB CSV export (three metadata rows precede the column header)."""
+    frame = pd.read_csv(path, skiprows=3, low_memory=False)
+    frame.columns = [str(c).strip() for c in frame.columns]
+    if "device_id" not in frame.columns or "_time" not in frame.columns:
+        raise ValueError(f"{path.name}: expected InfluxDB device_id and _time columns")
+    frame = frame[frame["device_id"].astype(str).str.lower() == "bmc"].copy()
+    if frame.empty:
+        return frame
+    frame["timestamp"] = pd.to_datetime(frame["_time"], errors="coerce", utc=True)
+    frame = frame.dropna(subset=["timestamp"]).sort_values("timestamp")
+    frame = frame.drop_duplicates(subset=["timestamp"], keep="last")
+    return frame.reset_index(drop=True)
+
+
+def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
+    """Create one file/run of real measured component-temperature transitions."""
+    frame = read_bmc_export(path)
+    if frame.empty:
+        return pd.DataFrame()
+    missing = [c for c in BMC_ZONES + BMC_FANS + ["Inlet_Temp"] if c not in frame.columns]
+    if missing:
+        raise ValueError(f"{path.name}: required BMC measurements absent: {missing}")
+
+    numeric_sources = list(dict.fromkeys(BMC_NUMERIC_CANDIDATES + ["IO_Outlet_Temp"]))
+    for column in numeric_sources:
+        if column not in frame.columns:
+            frame[column] = np.nan
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+
+    frame = frame.dropna(subset=BMC_ZONES + BMC_FANS + ["Inlet_Temp"]).copy()
+    if len(frame) < 4:
+        return pd.DataFrame()
+
+    run_meta = metadata.get(path.name, {})
+    fan_mode = run_meta.get("fan_mode", "unknown")
+    workload = run_meta.get("workload_label", "unknown")
+    governor = run_meta.get("governor", "unknown")
+    frame["run_id"] = path.stem
+    frame["source_file"] = path.name
+    frame["fan_mode"] = fan_mode
+    frame["governor"] = governor
+    frame["workload_label"] = workload
+    frame["workload_vm_count"] = _workload_vm_count(workload)
+    frame["fan_mode_setting"] = _fan_mode_value(fan_mode)
+
+    for fan in BMC_FANS:
+        frame[f"{fan}_lag1"] = frame[fan].shift(1)
+
+    next_times = frame["timestamp"].shift(-1)
+    frame["target_interval_seconds"] = (next_times - frame["timestamp"]).dt.total_seconds()
+    for zone in BMC_ZONES:
+        frame[f"target_delta_{zone}"] = frame[zone].shift(-1) - frame[zone]
+
+    target_columns = [f"target_delta_{zone}" for zone in BMC_ZONES]
+    frame = frame.dropna(subset=target_columns + [f"{fan}_lag1" for fan in BMC_FANS])
+    frame = frame[frame["target_interval_seconds"].between(0.1, 3600.0)]
+    keep = (
+        ["timestamp", "run_id", "source_file", "fan_mode", "governor",
+         "workload_label", "workload_vm_count", "fan_mode_setting",
+         "target_interval_seconds"] +
+        [c for c in BMC_NUMERIC_CANDIDATES if c in frame.columns] +
+        target_columns
+    )
+    return frame[keep].reset_index(drop=True)
+
+
+def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
+    inventory_path = raw_dir / "upstream_inventory.json"
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))["inventory"] if inventory_path.exists() else {}
+    all_runs, skipped = [], []
+    for path in sorted(raw_dir.glob("*.csv")):
+        try:
+            run = prepare_bmc_run(path, inventory)
+            if len(run):
+                all_runs.append(run)
+            else:
+                skipped.append({"file": path.name, "reason": "no usable BMC rows after required-sensor filtering"})
+        except Exception as exc:
+            skipped.append({"file": path.name, "reason": str(exc)})
+    if not all_runs:
+        raise RuntimeError("No usable BMC runs were prepared. Inspect raw CSV schemas and sensor columns.")
+    dataset = pd.concat(all_runs, ignore_index=True)
+    dataset = dataset.sort_values(["run_id", "timestamp"]).reset_index(drop=True)
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    path = processed_dir / "bmc_component_temperature_transitions.csv"
+    dataset.to_csv(path, index=False)
+    run_summary = dataset.groupby("run_id").size()
+    intervals = dataset["target_interval_seconds"].dropna()
+    metadata = {
+        "rows": int(len(dataset)),
+        "independent_runs": int(dataset["run_id"].nunique()),
+        "files_skipped": skipped,
+        "median_sample_interval_seconds": float(intervals.median()),
+        "p10_sample_interval_seconds": float(intervals.quantile(0.10)),
+        "p90_sample_interval_seconds": float(intervals.quantile(0.90)),
+        "rows_per_run_min": int(run_summary.min()),
+        "rows_per_run_median": float(run_summary.median()),
+        "rows_per_run_max": int(run_summary.max()),
+        "zones": BMC_ZONES,
+        "fan_sensors": BMC_FANS,
+        "target_definition": "next observed BMC sample temperature minus current sample temperature; units °C per recorded transition",
+        "zone_interpretation": "CPU/chipset component sensors within one measured server, not three independent enclosure zones",
+    }
+    return dataset, metadata
+
+
+def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]]:
+    """Download a compact measured AAU field-validation archive from Zenodo."""
+    target = RAW / "aau_field"
+    target.mkdir(parents=True, exist_ok=True)
+    archive = target / "AAU.tar.xz"
+    record = _get(AAU_RECORD_URL).json()
+    file_info = next((f for f in record.get("files", []) if f.get("key") == "AAU.tar.xz"), None)
+    if file_info is None:
+        raise RuntimeError(f"Zenodo record {AAU_RECORD_ID} does not list AAU.tar.xz")
+    if refresh or not archive.exists():
+        url = f"https://zenodo.org/records/{AAU_RECORD_ID}/files/AAU.tar.xz?download=1"
+        response = _get(url, timeout=180)
+        archive.write_bytes(response.content)
+    extracted = target / "extracted"
+    extracted.mkdir(exist_ok=True)
+    # Extract only CSV members; do not trust archive paths.
+    with tarfile.open(archive, mode="r:xz") as tar:
+        for member in tar.getmembers():
+            if not member.isfile() or not member.name.lower().endswith(".csv"):
+                continue
+            basename = Path(member.name).name
+            if not basename:
+                continue
+            source = tar.extractfile(member)
+            if source is None:
+                continue
+            (extracted / basename).write_bytes(source.read())
+    return extracted, {
+        "source": f"https://zenodo.org/records/{AAU_RECORD_ID}",
+        "doi": record.get("doi", "10.5281/zenodo.24831920"),
+        "record_title": record.get("metadata", {}).get("title", ""),
+        "version": record.get("metadata", {}).get("version", "see Zenodo record"),
+        "archive": "AAU.tar.xz",
+        "archive_size_bytes": int(archive.stat().st_size),
+        "license": record.get("metadata", {}).get("license", {}).get("id", "check Zenodo record"),
+        "measurements": "server inlet/outlet, cooling supply/return temperatures and IT/data-centre power; no individual fan RPM",
+    }
+
+
+def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Create an independent field-level model for next-step server inlet temperature."""
+    runs = []
+    skipped = []
+    for path in sorted(raw_dir.glob("*.csv")):
+        try:
+            frame = pd.read_csv(path, low_memory=False)
+            required = ["Time"] + AAU_FEATURES
+            missing = [c for c in required if c not in frame.columns]
+            if missing:
+                skipped.append({"file": path.name, "reason": f"missing columns: {missing}"})
+                continue
+            frame["timestamp"] = pd.to_datetime(frame["Time"], errors="coerce", utc=True, dayfirst=True)
+            for column in AAU_FEATURES:
+                frame[column] = pd.to_numeric(frame[column], errors="coerce")
+            frame = frame.dropna(subset=["timestamp", "Inlet Temp. Avg."]).sort_values("timestamp")
+            frame = frame.drop_duplicates(subset=["timestamp"], keep="last")
+            if len(frame) < 4:
+                skipped.append({"file": path.name, "reason": "fewer than four valid timestamped measurements"})
+                continue
+            frame["run_id"] = path.stem
+            frame[AAU_TARGET[0]] = frame["Inlet Temp. Avg."].shift(-1) - frame["Inlet Temp. Avg."]
+            frame["target_interval_seconds"] = (
+                frame["timestamp"].shift(-1) - frame["timestamp"]
+            ).dt.total_seconds()
+            frame = frame.dropna(subset=AAU_TARGET + ["target_interval_seconds"])
+            frame = frame[frame["target_interval_seconds"].between(0.1, 86400)]
+            if len(frame):
+                runs.append(frame[["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]])
+        except Exception as exc:
+            skipped.append({"file": path.name, "reason": str(exc)})
+    if not runs:
+        raise RuntimeError("No usable AAU field-validation CSV files were found in the archive.")
+    dataset = pd.concat(runs, ignore_index=True).sort_values(["run_id", "timestamp"])
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    dataset.to_csv(processed_dir / "aau_inlet_temperature_transitions.csv", index=False)
+    intervals = dataset["target_interval_seconds"]
+    return dataset, {
+        "rows": int(len(dataset)),
+        "independent_runs": int(dataset["run_id"].nunique()),
+        "files_skipped": skipped,
+        "median_sample_interval_seconds": float(intervals.median()),
+        "target_definition": "next observed server inlet temperature minus current inlet temperature; °C per recorded transition",
+        "sensor_scope": "facility/server-room level; no individual fan RPM input, so this benchmark is not a fan-control model",
+    }
+
+
+def build_preprocessor(numeric_features: list[str], categorical_features: list[str]) -> ColumnTransformer:
+    numeric = Pipeline([
+        ("imputer", SimpleImputer(strategy="median", add_indicator=True)),
+        ("scaler", StandardScaler()),
+    ])
+    transformers: list[tuple[str, Any, list[str]]] = []
+    if numeric_features:
+        transformers.append(("numeric", numeric, numeric_features))
+    if categorical_features:
+        categorical = Pipeline([
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("onehot", OneHotEncoder(handle_unknown="ignore")),
+        ])
+        transformers.append(("categorical", categorical, categorical_features))
+    return ColumnTransformer(transformers, remainder="drop", sparse_threshold=0.0)
+
+
+def build_candidates(seed: int = 42) -> dict[str, Any]:
+    return {
+        "ridge_alpha_0.1": Ridge(alpha=0.1),
+        "ridge_alpha_1.0": Ridge(alpha=1.0),
+        "ridge_alpha_10.0": Ridge(alpha=10.0),
+        "extra_trees": ExtraTreesRegressor(
+            n_estimators=180, min_samples_leaf=2, max_features=0.9,
+            n_jobs=-1, random_state=seed,
+        ),
+        "random_forest": RandomForestRegressor(
+            n_estimators=160, min_samples_leaf=2, max_features=0.9,
+            n_jobs=-1, random_state=seed,
+        ),
+        "hist_gradient_boosting": MultiOutputRegressor(
+            # HistGradientBoosting is trained one output at a time.
+            __import__("sklearn.ensemble", fromlist=["HistGradientBoostingRegressor"]).HistGradientBoostingRegressor(
+                max_iter=100, max_leaf_nodes=15, l2_regularization=1.0,
+                random_state=seed,
+            )
+        ),
+    }
+
+
+def _metric_bundle(y_true: np.ndarray, y_pred: np.ndarray, target_names: list[str]) -> dict[str, Any]:
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    if y_true.ndim == 1:
+        y_true = y_true.reshape(-1, 1)
+    if y_pred.ndim == 1:
+        y_pred = y_pred.reshape(-1, 1)
+    per_target = {}
+    for index, name in enumerate(target_names):
+        yt, yp = y_true[:, index], y_pred[:, index]
+        per_target[name] = {
+            "mae": float(mean_absolute_error(yt, yp)),
+            "rmse": float(np.sqrt(mean_squared_error(yt, yp))),
+            "r2": float(r2_score(yt, yp)) if len(yt) > 1 else None,
+        }
+    flat_true, flat_pred = y_true.ravel(), y_pred.ravel()
+    return {
+        "mae": float(mean_absolute_error(flat_true, flat_pred)),
+        "rmse": float(np.sqrt(mean_squared_error(flat_true, flat_pred))),
+        "r2_uniform_average": float(r2_score(y_true, y_pred, multioutput="uniform_average")),
+        "per_target": per_target,
+        "tolerance_scores_not_classification_accuracy": {
+            f"within_±{tol:g}_degC_per_transition": float(np.mean(np.abs(flat_true-flat_pred) <= tol))
+            for tol in (0.25, 0.5, 1.0)
+        },
+    }
+
+
+def _save_bmc_plots(
+    frame: pd.DataFrame, test: pd.DataFrame, y_true: np.ndarray, y_pred: np.ndarray,
+    target_names: list[str], cv_rows: list[dict[str, Any]], output: Path,
+) -> list[str]:
+    plots = output / "plots"
+    plots.mkdir(parents=True, exist_ok=True)
+    files: list[str] = []
+    def save(fig: Any, filename: str) -> None:
+        fig.tight_layout()
+        fig.savefig(plots / filename, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        files.append(filename)
+
+    # 1: sampled BMC component temperature traces.
+    sample_run = frame.groupby("run_id").size().sort_values(ascending=False).index[0]
+    trace = frame[frame.run_id == sample_run].sort_values("timestamp").head(250)
+    fig, ax = plt.subplots(figsize=(10, 4))
+    for col in BMC_ZONES:
+        ax.plot(trace["timestamp"], trace[col], label=col)
+    ax.set_title(f"Measured component temperatures — run {sample_run}")
+    ax.set_ylabel("Temperature (°C)")
+    ax.legend()
+    save(fig, "01_measured_component_temperatures.png")
+
+    # 2: four fan RPM traces.
+    fig, ax = plt.subplots(figsize=(10, 4))
+    for col in BMC_FANS:
+        ax.plot(trace["timestamp"], trace[col], label=col)
+    ax.set_title(f"Measured fan RPM — run {sample_run}")
+    ax.set_ylabel("RPM")
+    ax.legend()
+    save(fig, "02_measured_fan_rpm.png")
+
+    # 3: parity.
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for i, ax in enumerate(axes.ravel()):
+        ax.scatter(y_true[:, i], y_pred[:, i], s=9, alpha=0.45)
+        low = min(np.min(y_true[:, i]), np.min(y_pred[:, i]))
+        high = max(np.max(y_true[:, i]), np.max(y_pred[:, i]))
+        ax.plot([low, high], [low, high], linestyle="--")
+        ax.set_title(target_names[i])
+        ax.set_xlabel("Actual ΔT (°C)")
+        ax.set_ylabel("Predicted ΔT (°C)")
+    save(fig, "03_prediction_parity_by_component.png")
+
+    # 4: residual histograms.
+    residual = y_true - y_pred
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for i, ax in enumerate(axes.ravel()):
+        ax.hist(residual[:, i], bins=35)
+        ax.set_title(target_names[i])
+        ax.set_xlabel("Residual (°C)")
+    save(fig, "04_residual_distributions.png")
+
+    # 5: residual versus prediction.
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for i, ax in enumerate(axes.ravel()):
+        ax.scatter(y_pred[:, i], residual[:, i], s=8, alpha=0.35)
+        ax.axhline(0, linestyle="--")
+        ax.set_title(target_names[i])
+        ax.set_xlabel("Predicted ΔT")
+        ax.set_ylabel("Residual")
+    save(fig, "05_residuals_vs_predictions.png")
+
+    # 6: per-component MAE.
+    metrics = _metric_bundle(y_true, y_pred, target_names)
+    fig, ax = plt.subplots(figsize=(9, 4))
+    ax.bar(list(target_names), [metrics["per_target"][n]["mae"] for n in target_names])
+    ax.set_ylabel("MAE (°C per transition)")
+    ax.set_title("Held-out test MAE by component")
+    ax.tick_params(axis="x", rotation=20)
+    save(fig, "06_test_mae_by_component.png")
+
+    # 7: grouped CV model comparison.
+    fig, ax = plt.subplots(figsize=(10, 4))
+    if cv_rows:
+        labels = [r["model"] for r in cv_rows]
+        values = [r["cv_mae_mean"] for r in cv_rows]
+        errors = [r["cv_mae_std"] for r in cv_rows]
+        ax.bar(labels, values, yerr=errors, capsize=3)
+        ax.tick_params(axis="x", rotation=25)
+    ax.set_ylabel("Grouped CV MAE (°C per transition)")
+    ax.set_title("Model selection on training runs only")
+    save(fig, "07_grouped_cv_model_comparison.png")
+
+    # 8: MAE for each independent held-out run.
+    run_errors = []
+    for run_id, indexes in test.groupby("run_id").groups.items():
+        positions = test.index.get_indexer(indexes)
+        if len(positions):
+            run_errors.append((run_id, float(np.mean(np.abs(y_true[positions] - y_pred[positions])))))
+    fig, ax = plt.subplots(figsize=(11, 4))
+    if run_errors:
+        labels, vals = zip(*run_errors)
+        ax.bar(range(len(vals)), vals)
+        ax.set_xticks(range(len(vals)))
+        ax.set_xticklabels(labels, rotation=90, fontsize=7)
+    ax.set_ylabel("MAE (°C per transition)")
+    ax.set_title("Held-out error by independent experiment run")
+    save(fig, "08_heldout_error_by_run.png")
+
+    # 9: target distributions.
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for i, ax in enumerate(axes.ravel()):
+        ax.hist(frame[f"target_delta_{BMC_ZONES[i]}"].dropna(), bins=40)
+        ax.set_title(target_names[i])
+        ax.set_xlabel("Next-sample ΔT (°C)")
+    save(fig, "09_target_distributions.png")
+
+    # 10: recorded inter-sample intervals.
+    fig, ax = plt.subplots(figsize=(9, 4))
+    ax.hist(frame["target_interval_seconds"].dropna(), bins=40)
+    ax.set_xlabel("Seconds between observations")
+    ax.set_ylabel("Count")
+    ax.set_title("BMC sampling interval distribution")
+    save(fig, "10_sampling_intervals.png")
+
+    # 11: feature correlations for numeric telemetry.
+    corr_cols = [c for c in BMC_ZONES + BMC_FANS + ["Inlet_Temp", "Outlet_Temp", "PSU1_Total_Power", "PSU2_Total_Power"] if c in frame and frame[c].notna().any()]
+    corr = frame[corr_cols].corr(numeric_only=True)
+    fig, ax = plt.subplots(figsize=(10, 8))
+    image = ax.imshow(corr.to_numpy(), aspect="auto", interpolation="nearest")
+    ax.set_xticks(range(len(corr_cols))); ax.set_xticklabels(corr_cols, rotation=90, fontsize=7)
+    ax.set_yticks(range(len(corr_cols))); ax.set_yticklabels(corr_cols, fontsize=7)
+    ax.set_title("Measured telemetry correlation (exploratory, not causal)")
+    fig.colorbar(image, ax=ax, fraction=0.046)
+    save(fig, "11_measured_feature_correlation.png")
+
+    # 12: recorded run/workload coverage.
+    counts = frame.groupby("workload_label")["run_id"].nunique().sort_values(ascending=False)
+    fig, ax = plt.subplots(figsize=(11, 4))
+    ax.bar(counts.index.astype(str), counts.values)
+    ax.set_ylabel("Independent runs")
+    ax.set_title("Workload labels represented in BMC telemetry")
+    ax.tick_params(axis="x", rotation=55, labelsize=7)
+    save(fig, "12_workload_coverage.png")
+    return files
+
+
+def run_grouped_benchmark(
+    frame: pd.DataFrame, *, target_cols: list[str], numeric_candidates: list[str],
+    categorical_candidates: list[str], dataset_name: str, output_dir: Path,
+    include_rls: bool = False, seed: int = 42,
+) -> dict[str, Any]:
+    """Group-held-out benchmark with CV only on training runs."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    groups = frame["run_id"].astype(str)
+    n_groups = groups.nunique()
+    if n_groups < 5:
+        raise ValueError(f"{dataset_name}: need at least five independent runs; found {n_groups}")
+    numeric_features = [
+        c for c in numeric_candidates
+        if c in frame.columns and pd.to_numeric(frame[c], errors="coerce").notna().any()
+    ]
+    categorical_features = [
+        c for c in categorical_candidates
+        if c in frame.columns and frame[c].notna().any()
+    ]
+    feature_cols = numeric_features + categorical_features
+    if not feature_cols:
+        raise ValueError(f"{dataset_name}: no usable model features found")
+    target_frame = frame[target_cols].apply(pd.to_numeric, errors="coerce")
+    usable = frame[feature_cols + ["run_id"]].copy()
+    usable[target_cols] = target_frame
+    usable = usable.dropna(subset=target_cols + ["run_id"]).reset_index(drop=True)
+    groups = usable["run_id"].astype(str)
+    if groups.nunique() < 5:
+        raise ValueError(f"{dataset_name}: fewer than five runs remain after target cleaning")
+    X = usable[feature_cols]
+    y = usable[target_cols].to_numpy(dtype=float)
+
+    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=seed)
+    train_idx, test_idx = next(splitter.split(X, y, groups))
+    train = usable.iloc[train_idx].reset_index(drop=True)
+    test = usable.iloc[test_idx].reset_index(drop=True)
+    X_train, X_test = train[feature_cols], test[feature_cols]
+    y_train, y_test = y[train_idx], y[test_idx]
+    g_train = train["run_id"].astype(str).to_numpy()
+    train_groups = np.unique(g_train)
+    n_splits = min(4, len(train_groups))
+    if n_splits < 2:
+        raise ValueError("Insufficient independent training runs for grouped cross-validation")
+
+    candidates = build_candidates(seed)
+    cv_rows = []
+    for model_name, estimator in candidates.items():
+        fold_scores = []
+        splitter_cv = GroupKFold(n_splits=n_splits)
+        for fold_train, fold_valid in splitter_cv.split(X_train, y_train, g_train):
+            fold_preprocessor = build_preprocessor(numeric_features, categorical_features)
+            fold_pipeline = Pipeline([
+                ("preprocess", fold_preprocessor),
+                ("model", copy.deepcopy(estimator)),
+            ])
+            fold_pipeline.fit(X_train.iloc[fold_train], y_train[fold_train])
+            prediction = fold_pipeline.predict(X_train.iloc[fold_valid])
+            fold_scores.append(float(mean_absolute_error(y_train[fold_valid].ravel(), prediction.ravel())))
+        cv_rows.append({
+            "model": model_name,
+            "cv_mae_mean": float(np.mean(fold_scores)),
+            "cv_mae_std": float(np.std(fold_scores)),
+            "fold_mae": fold_scores,
+            "selection_basis": "mean grouped cross-validation MAE on training runs only",
+        })
+    cv_rows.sort(key=lambda row: row["cv_mae_mean"])
+    best_name = cv_rows[0]["model"]
+    best_pipeline = Pipeline([
+        ("preprocess", build_preprocessor(numeric_features, categorical_features)),
+        ("model", copy.deepcopy(candidates[best_name])),
+    ])
+    best_pipeline.fit(X_train, y_train)
+    best_pred = np.asarray(best_pipeline.predict(X_test), dtype=float)
+    best_metrics = _metric_bundle(y_test, best_pred, target_cols)
+
+    # Delta=0 is the persistence baseline for a next-step temperature-change task.
+    persistence_pred = np.zeros_like(y_test)
+    persistence_metrics = _metric_bundle(y_test, persistence_pred, target_cols)
+
+    results: dict[str, Any] = {
+        "dataset": dataset_name,
+        "rows": int(len(usable)),
+        "independent_runs": int(groups.nunique()),
+        "train_rows": int(len(train)),
+        "test_rows": int(len(test)),
+        "train_runs": sorted(train["run_id"].unique().tolist()),
+        "test_runs": sorted(test["run_id"].unique().tolist()),
+        "run_overlap": sorted(set(train["run_id"]) & set(test["run_id"])),
+        "numeric_features_used": numeric_features,
+        "categorical_features_used": categorical_features,
+        "targets": target_cols,
+        "cv": cv_rows,
+        "selected_model": best_name,
+        "heldout_test": best_metrics,
+        "persistence_baseline": persistence_metrics,
+        "heldout_mae_improvement_vs_persistence_percent": (
+            100.0 * (persistence_metrics["mae"] - best_metrics["mae"]) / persistence_metrics["mae"]
+            if persistence_metrics["mae"] > 0 else None
+        ),
+        "evidence_type": "measured public telemetry; benchmark is specific to this source hardware",
+    }
+
+    # RLS is benchmarked on the same BMC data as a sequential linear estimator.
+    if include_rls:
+        try:
+            sys.path.insert(0, str(ROOT / "src"))
+            from online_rls import MultiOutputRLS
+            rls_preprocessor = build_preprocessor(numeric_features, categorical_features)
+            xtr = np.asarray(rls_preprocessor.fit_transform(X_train), dtype=float)
+            xte = np.asarray(rls_preprocessor.transform(X_test), dtype=float)
+            rls = MultiOutputRLS(
+                xtr.shape[1], y_train.shape[1], forgetting_factor=0.995, delta=1000.0
+            ).fit(xtr, y_train)
+            rls_frozen_pred = rls.predict(xte)
+            rls_frozen_metrics = _metric_bundle(y_test, rls_frozen_pred, target_cols)
+
+            # Prequential test: predict first, then update after the target is observed.
+            # Each held-out run starts from the same training-only estimator state.
+            initial_state = rls.get_state()
+            online_predictions = np.full_like(y_test, np.nan)
+            for run_id, group_indices in test.groupby("run_id", sort=True).groups.items():
+                positions = np.asarray(list(group_indices), dtype=int)
+                run_model = MultiOutputRLS(
+                    xtr.shape[1], y_train.shape[1],
+                    forgetting_factor=0.995, delta=1000.0,
+                )
+                run_model.set_state(initial_state)
+                for pos in positions:
+                    x_one = xte[pos:pos+1]
+                    online_predictions[pos] = run_model.predict(x_one)[0]
+                    run_model.partial_fit(x_one, y_test[pos:pos+1])
+            results["rls_frozen_test"] = rls_frozen_metrics
+            results["rls_prequential_test"] = _metric_bundle(y_test, online_predictions, target_cols)
+            joblib.dump({
+                "preprocessor": rls_preprocessor,
+                "rls_state": initial_state,
+                "forgetting_factor": 0.995,
+                "features_numeric": numeric_features,
+                "features_categorical": categorical_features,
+                "targets": target_cols,
+                "evidence_type": "measured BMC telemetry; server-specific model",
+            }, output_dir / "bmc_rls_model.joblib")
+        except Exception as exc:
+            results["rls_benchmark_error"] = str(exc)
+
+    joblib.dump({
+        "pipeline": best_pipeline,
+        "selected_model": best_name,
+        "numeric_features": numeric_features,
+        "categorical_features": categorical_features,
+        "targets": target_cols,
+        "dataset": dataset_name,
+        "evidence_type": "measured public telemetry; not a three-zone enclosure validation",
+    }, output_dir / "best_measured_model.joblib")
+
+    prediction_frame = test[["run_id"] + (["timestamp"] if "timestamp" in test else [])].copy()
+    for i, target in enumerate(target_cols):
+        prediction_frame[f"actual_{target}"] = y_test[:, i]
+        prediction_frame[f"predicted_{target}"] = best_pred[:, i]
+        prediction_frame[f"residual_{target}"] = y_test[:, i] - best_pred[:, i]
+    prediction_frame.to_csv(output_dir / "heldout_predictions.csv", index=False)
+    pd.DataFrame(cv_rows).drop(columns=["fold_mae"]).to_csv(output_dir / "candidate_comparison.csv", index=False)
+
+    if dataset_name == "BMC measured server telemetry":
+        plots = _save_bmc_plots(usable, test, y_test, best_pred, target_cols, cv_rows, output_dir)
+        results["diagnostic_plots"] = plots
+    return results
+
+
+def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
+    lines = [
+        f"# Real-world thermal ML report — {metrics.get('dataset', 'dataset')}",
+        "",
+        f"- Evidence: {metrics.get('evidence_type', 'measured public telemetry')}",
+        f"- Rows: {metrics.get('rows', 'n/a')}",
+        f"- Independent runs: {metrics.get('independent_runs', 'n/a')}",
+        f"- Selected model: {metrics.get('selected_model', 'n/a')}",
+        f"- Group overlap between train and test: {metrics.get('run_overlap', [])}",
+        "",
+        "## Held-out test performance",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        f"| MAE | {metrics.get('heldout_test', {}).get('mae', float('nan')):.6f} °C/transition |",
+        f"| RMSE | {metrics.get('heldout_test', {}).get('rmse', float('nan')):.6f} °C/transition |",
+        f"| R² (uniform average) | {metrics.get('heldout_test', {}).get('r2_uniform_average', float('nan')):.6f} |",
+        "",
+        "The tolerance scores below are regression tolerance rates, **not classification accuracy**.",
+        "",
+        "| Tolerance | Fraction of held-out zone transitions |",
+        "|---|---:|",
+    ]
+    for label, value in metrics.get("heldout_test", {}).get("tolerance_scores_not_classification_accuracy", {}).items():
+        lines.append(f"| {label} | {value:.4%} |")
+    lines += ["", "## Per-target metrics", "", "| Target | MAE | RMSE | R² |", "|---|---:|---:|---:|"]
+    for target, values in metrics.get("heldout_test", {}).get("per_target", {}).items():
+        lines.append(f"| {target} | {values['mae']:.6f} | {values['rmse']:.6f} | {values['r2'] if values['r2'] is not None else 'n/a'} |")
+    lines += [
+        "", "## Grouped cross-validation", "",
+        "| Model | Mean grouped CV MAE | CV standard deviation |",
+        "|---|---:|---:|",
+    ]
+    for row in metrics.get("cv", []):
+        lines.append(f"| {row['model']} | {row['cv_mae_mean']:.6f} | {row['cv_mae_std']:.6f} |")
+    if "rls_frozen_test" in metrics:
+        lines += [
+            "", "## Online RLS comparison", "",
+            f"- Frozen RLS test MAE: {metrics['rls_frozen_test']['mae']:.6f}",
+            f"- Prequential RLS test MAE: {metrics['rls_prequential_test']['mae']:.6f}",
+            "- Prequential evaluation predicts before updating from each observed test target; each test run resets to the training-only RLS state.",
+        ]
+    lines += [
+        "", "## Interpretation and limitations",
+        "",
+        "- These measurements come from the specific source server or server-room environment; they are not observations from the proposed three-zone enclosure.",
+        "- CPU and chipset sensors are component locations, not interchangeable with three independently instrumented thermal zones.",
+        "- BMC fan RPM is measured, but the public dataset does not provide a controlled N−1 failure experiment for every fan.",
+        "- The dataset's file-level fan/workload labels are metadata from the upstream inventory, not direct measured workload telemetry for every row.",
+        "- The next-observation target uses the source sampling interval; it is not a fixed one-second temperature rate.",
+        "- A model trained on one server should not be represented as universally transferable to other enclosures without external validation.",
+        "- The AAU field dataset is evaluated separately because it has facility-level temperatures and power but no individual fan RPM inputs.",
+        "- This is offline prediction evaluation, not proof that an autonomous cooling controller is safe or effective on physical hardware.",
+        "",
+        "## Provenance",
+        "",
+        json.dumps(metrics.get("provenance", {}), indent=2),
+    ]
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
+                 max_bmc_files: int = 0, refresh: bool = False, seed: int = 42) -> dict[str, Any]:
+    OUT.mkdir(parents=True, exist_ok=True)
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    overall: dict[str, Any] = {
+        "pipeline": "real_world_thermal_ml",
+        "run_timestamp_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+        "synthetic_data_used_for_real_data_model_training": False,
+        "evidence_note": "Real measured datasets are benchmarked separately. No synthetic rows are mixed into real-data training.",
+        "datasets": {},
+    }
+
+    if include_bmc:
+        print("[1/4] Downloading measured BMC server telemetry...")
+        raw_dir, provenance = download_bmc_dataset(max_files=max_bmc_files, refresh=refresh)
+        print("[2/4] Preparing BMC component temperatures, fan RPM and workload labels...")
+        frame, preparation = prepare_bmc_dataset(raw_dir, PROCESSED)
+        print(f"      Prepared {len(frame):,} transitions from {frame.run_id.nunique()} independent runs.")
+        print("[3/4] Training and evaluating grouped BMC models...")
+        metrics = run_grouped_benchmark(
+            frame,
+            target_cols=[f"target_delta_{zone}" for zone in BMC_ZONES],
+            numeric_candidates=list(BMC_NUMERIC_CANDIDATES),
+            categorical_candidates=BMC_CATEGORICAL,
+            dataset_name="BMC measured server telemetry",
+            output_dir=OUT / "bmc",
+            include_rls=True,
+            seed=seed,
+        )
+        metrics["preparation"] = preparation
+        metrics["provenance"] = provenance
+        (OUT / "bmc" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+        write_markdown_report(metrics, OUT / "bmc" / "report.md")
+        overall["datasets"]["bmc"] = metrics
+
+    if include_aau:
+        print("[4/4] Downloading and evaluating the separate AAU measured field dataset...")
+        try:
+            raw_dir, provenance = download_aau_dataset(refresh=refresh)
+            frame, preparation = prepare_aau_dataset(raw_dir, PROCESSED)
+            metrics = run_grouped_benchmark(
+                frame,
+                target_cols=AAU_TARGET,
+                numeric_candidates=AAU_FEATURES,
+                categorical_candidates=[],
+                dataset_name="AAU measured server-room field data",
+                output_dir=OUT / "aau",
+                include_rls=False,
+                seed=seed,
+            )
+            metrics["preparation"] = preparation
+            metrics["provenance"] = provenance
+            (OUT / "aau" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+            write_markdown_report(metrics, OUT / "aau" / "report.md")
+            overall["datasets"]["aau"] = metrics
+        except Exception as exc:
+            overall["datasets"]["aau"] = {
+                "status": "download_or_processing_failed",
+                "error": str(exc),
+                "note": "The BMC real-data benchmark can still complete independently.",
+            }
+
+    summary_path = OUT / "real_world_pipeline_summary.json"
+    summary_path.write_text(json.dumps(overall, indent=2, default=str), encoding="utf-8")
+    report = OUT / "REAL_WORLD_PIPELINE_REPORT.md"
+    report_lines = [
+        "# Real-world thermal ML pipeline",
+        "",
+        f"Run: {overall['run_timestamp_utc']}",
+        "",
+        "No synthetic rows were mixed into the real-data model training.",
+        "",
+    ]
+    for key, value in overall["datasets"].items():
+        report_lines += [f"## {key.upper()}", ""]
+        if "heldout_test" in value:
+            report_lines += [
+                f"- Selected model: {value['selected_model']}",
+                f"- Held-out MAE: {value['heldout_test']['mae']:.6f} °C per transition",
+                f"- Held-out RMSE: {value['heldout_test']['rmse']:.6f} °C per transition",
+                f"- Held-out R²: {value['heldout_test']['r2_uniform_average']:.6f}",
+                f"- Independent runs: {value['independent_runs']}",
+                f"- Train/test run overlap: {value['run_overlap']}",
+                f"- Detailed report: {key}/report.md",
+            ]
+        else:
+            report_lines += [f"- Status: {value.get('status', 'unknown')}", f"- Detail: {value.get('error', '')}"]
+        report_lines.append("")
+    report_lines += [
+        "## Evidence boundary",
+        "",
+        "These are measured public telemetry results for the source server/server-room systems. They do not establish transfer to the patent's three-zone enclosure, nor N−1 safety. Hardware-specific transfer requires independent measurements and testing.",
+    ]
+    report.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    print(f"Pipeline finished. Reports and artifacts: {OUT}")
+    return overall
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--all", action="store_true", help="Run both BMC and AAU datasets (default).")
+    parser.add_argument("--bmc-only", action="store_true", help="Run only measured BMC server telemetry.")
+    parser.add_argument("--aau-only", action="store_true", help="Run only the AAU field dataset.")
+    parser.add_argument("--max-bmc-files", type=int, default=0, help="Limit BMC files for a quick smoke run; 0 means all files.")
+    parser.add_argument("--refresh", action="store_true", help="Redownload source files instead of reusing cached copies.")
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    if args.bmc_only and args.aau_only:
+        parser.error("choose only one of --bmc-only or --aau-only")
+    include_bmc = not args.aau_only
+    include_aau = not args.bmc_only
+    run_pipeline(
+        include_bmc=include_bmc, include_aau=include_aau,
+        max_bmc_files=args.max_bmc_files, refresh=args.refresh, seed=args.seed,
+    )
+
+
+if __name__ == "__main__":
+    main()
