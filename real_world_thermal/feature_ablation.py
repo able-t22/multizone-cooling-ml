@@ -73,12 +73,15 @@ def canonical_fan_family(value: Any) -> str:
 
 
 def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
-    truth = np.asarray(y_true, dtype=float).reshape(-1)
-    prediction = np.asarray(y_pred, dtype=float).reshape(-1)
+    truth_2d = np.asarray(y_true, dtype=float)
+    prediction_2d = np.asarray(y_pred, dtype=float)
+    truth = truth_2d.reshape(-1)
+    prediction = prediction_2d.reshape(-1)
     return {
         "mae": float(mean_absolute_error(truth, prediction)),
         "rmse": float(np.sqrt(mean_squared_error(truth, prediction))),
-        "r2": float(r2_score(truth, prediction)) if len(truth) > 1 else float("nan"),
+        "r2": float(r2_score(truth_2d, prediction_2d, multioutput="uniform_average"))
+        if len(truth_2d) > 1 else float("nan"),
     }
 
 
