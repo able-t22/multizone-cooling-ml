@@ -68,7 +68,7 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
 
     path = tmp_path / "BaselineTest_25percent.csv"
     path.write_text(
-        "Time;Inlet Temp. Avg.\\u00a0;Outlet Temp. Avg.;Cooling Supply Avg.;Cooling Return Avg.;PIT;PDC\\n"
+        "Time;Inlet Temp. Avg.\\N{NO-BREAK SPACE};Outlet Temp. Avg.;Cooling Supply Avg.;Cooling Return Avg.;PIT;PDC\\n"
         "2025-01-01 00:00:00;24.0;30.0;18.0;25.0;10.0;15.0\\n"
         "2025-01-01 00:01:00;24.2;30.2;18.0;25.1;10.2;15.2\\n"
         "2025-01-01 00:02:00;24.4;30.3;18.1;25.2;10.3;15.3\\n"
