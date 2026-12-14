@@ -514,3 +514,44 @@ def test_enclosure_training_features_exclude_future_targets_and_ids():
     assert not any(column.startswith("target_") for column in features)
     assert "run_id" not in features
     assert "timestamp_utc" not in features
+
+
+def test_enclosure_multi_seed_aggregation_reports_variability_and_persistence_wins():
+    from real_world_thermal.enclosure_pipeline import _aggregate_seed_records
+
+    records = []
+    for seed, mae, persistence_mae in [
+        (42, 0.10, 0.12),
+        (7, 0.13, 0.12),
+        (21, 0.11, 0.12),
+    ]:
+        records.append({
+            "seed": seed,
+            "selected_model": "ridge",
+            "heldout_test": {
+                "mae": mae,
+                "rmse": mae * 1.4,
+                "r2_uniform_average": 0.4,
+            },
+            "persistence_baseline": {
+                "mae": persistence_mae,
+                "rmse": persistence_mae * 1.4,
+                "r2_uniform_average": 0.2,
+            },
+            "heldout_mae_improvement_vs_persistence_percent": (
+                100.0 * (persistence_mae - mae) / persistence_mae
+            ),
+            "train_runs": ["run-a", "run-b", "run-c", "run-d"],
+            "test_runs": ["run-e"],
+            "run_overlap": [],
+        })
+
+    aggregate = _aggregate_seed_records(records)
+
+    assert aggregate["evaluations"] == 3
+    assert aggregate["all_splits_run_disjoint"] is True
+    assert aggregate["evaluations_beating_persistence"] == 2
+    assert aggregate["model_selection_counts"] == {"ridge": 3}
+    assert abs(aggregate["selected_model"]["mae_mean"] - (0.10 + 0.13 + 0.11) / 3) < 1e-12
+    assert aggregate["selected_model"]["mae_std"] > 0
+    assert aggregate["persistence"]["mae_mean"] == 0.12
