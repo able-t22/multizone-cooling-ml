@@ -22,8 +22,11 @@ Important scope: CPU and chipset sensors are four measured server-component loca
 
 - Source: https://zenodo.org/records/24831920
 - DOI: https://doi.org/10.5281/zenodo.24831920
-- Contains measured server inlet/outlet temperature, cooling supply/return temperature and IT/data-centre power across configuration and IT-load experiments.
+- The current Zenodo record is version v2. Its AAU archive contains 16 experiments across four airflow configurations and four IT-load levels. The v2 record notes that temperature data in some tests were corrected.
+- Contains measured server inlet/outlet temperature, cooling supply/return temperature and IT/data-centre power. The archive also describes rack/room thermal and energy KPIs.
 - It does not contain individual fan RPM inputs. It is therefore trained and evaluated as a separate inlet-temperature prediction task, never merged into the BMC fan-control benchmark.
+- The downloader first attempts the Zenodo record API. If the API is temporarily unavailable, it uses the v2 landing-page archive checksum (MD5 `e5b90aaaee89edcc7c7382937e5ad66e`) and verifies the archive before extraction. Existing cached archives are also checksum-verified; invalid caches are downloaded again.
+- The AAU archive uses the record's CC-BY-4.0 licence. Retain attribution when redistributing derived data.
 
 ## Run the whole pipeline
 
@@ -51,17 +54,32 @@ After the main ingestion/training pipeline, run:
 
     python -m real_world_thermal.feature_ablation --seeds 42 7 21 84 123
 
-This performs a fixed Ridge(alpha=10) sensitivity study with paired, run-disjoint holdouts, comparing base telemetry features against the same features plus backward-looking temperature deltas and prior sample interval. It also performs leave-one-workload-family-out and leave-one-fan-controller-family-out tests where a category has at least five independent source runs.
+This performs a fixed Ridge(alpha=10) sensitivity study with paired, run-disjoint holdouts, comparing three feature sets: no history, history v1 (previous temperature deltas and prior sample interval), and history v2 (past/current per-second temperature and fan-RPM slopes plus two-observation deltas/slopes). It also performs leave-one-workload-family-out and leave-one-fan-controller-family-out tests where a category has at least five independent source runs.
+
+The v2 features are backward-looking only. They do not use future temperature targets or the future target interval. Per-run diagnostics remain aligned after rows with incomplete targets are removed.
 
 Outputs are saved under `real_world_thermal/outputs/feature_ablation/`:
 - `summary.json`, `report.md`, `metrics.csv`, and `per_run_metrics.csv`.
 
 This fixed-estimator study isolates feature sensitivity; it is not the grouped-CV champion model-selection result. It reports zero-change persistence on every split so a lower MAE than another ML model is not mistaken for a useful predictor.
 
+## Multi-horizon forecast sensitivity
+
+After the main pipeline and processed BMC CSV are available, run:
+
+    python -m real_world_thermal.horizon_analysis --seeds 42 7 21 84 123
+
+This evaluates 60-, 120-, 180- and 300-second temperature-delta targets using fixed Ridge(alpha=10), identical run-disjoint GroupShuffleSplit seeds, v2 telemetry features, and zero-change persistence. The target is the first measurement at or after the requested horizon, accepted through 30 seconds beyond that horizon. Targets are generated separately within each source run, preventing a future observation from another experiment being used as a label.
+
+Outputs are saved under `real_world_thermal/outputs/horizon_analysis/`:
+- `summary.json`, `report.md`, `metrics.csv`, and `per_run_metrics.csv`.
+
+This is a sensitivity benchmark, not model selection, an autonomous control forecast, or physical safety validation.
+
 ## What training/evaluation does
 
 - Creates next-observation temperature-change targets from actual recorded time-series.
-- Also builds a separate approximately 60-second horizon using the first measured sample at or after 60 seconds (accepted actual horizon 60–90 seconds), allowing a more control-relevant comparison with the one-step task.
+- Also builds a separate approximately 60-second horizon using the first measured sample at or after 60 seconds (accepted actual horizon 60–90 seconds), allowing a more control-relevant comparison with the one-step task. The additional multi-horizon script evaluates 60, 120, 180 and 300 seconds independently within each run.
 - Filters one-step BMC transitions to at most 60 seconds so unusually long telemetry gaps do not get treated as ordinary next-sample transitions.
 - Keeps complete source files/runs disjoint between training and held-out testing.
 - Uses GroupKFold only inside the training runs for model selection.
@@ -76,7 +94,7 @@ This fixed-estimator study isolates feature sensitivity; it is not the grouped-C
 - Do not mix synthetic and measured rows in the real-data benchmarks.
 - Do not call the BMC component sensors three enclosure zones.
 - Do not claim the public BMC dataset contains a controlled N-1 failure campaign unless such a campaign is independently verified.
-- The target is the change to the next recorded sample. Sampling intervals vary, so metrics are expressed per recorded transition and interval statistics are reported.
+- The target is the change to the next recorded sample. Sampling intervals vary, so metrics are expressed per recorded transition and interval statistics are reported. Longer-horizon results use the first observation at or after the requested time, with a documented upper tolerance.
 - The AAU benchmark is separate because its schema lacks individual fan RPM.
 - Good held-out scores on these sources do not prove transfer to another server/enclosure, physical control safety, or patent performance.
 - Any cross-source transfer experiment must define common sensors and targets first and keep source/system identity disjoint across testing.
