@@ -569,7 +569,22 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
                 file_record.update({"status": "skipped", "reason": skipped_record["reason"],
                                     "observed_columns": [str(c) for c in frame.columns[:30]]})
                 continue
-            frame["timestamp"] = pd.to_datetime(frame["Time"], errors="coerce", utc=True, dayfirst=True)
+            numeric_time = pd.to_numeric(frame["Time"], errors="coerce")
+            numeric_time_ratio = float(numeric_time.notna().mean()) if len(frame) else 0.0
+            if numeric_time_ratio >= 0.95:
+                # AAU files store elapsed experiment time as numeric seconds.
+                # Convert using seconds (not pandas' default nanoseconds).
+                frame["timestamp"] = pd.to_datetime(
+                    numeric_time, unit="s", origin="unix", errors="coerce", utc=True
+                )
+                file_record["time_encoding"] = "numeric elapsed seconds from experiment start"
+            else:
+                frame["timestamp"] = pd.to_datetime(
+                    frame["Time"], errors="coerce", utc=True, dayfirst=True
+                )
+                file_record["time_encoding"] = "formatted timestamp"
+            file_record["raw_time_numeric_ratio"] = numeric_time_ratio
+            file_record["raw_time_values"] = [str(value) for value in frame["Time"].head(5).tolist()]
             file_record["parsed_timestamp_rows"] = int(frame["timestamp"].notna().sum())
             file_record["parsed_timestamp_examples"] = [
                 str(value) for value in frame["timestamp"].dropna().head(5).tolist()
