@@ -979,8 +979,23 @@ def build_preprocessor(numeric_features: list[str], categorical_features: list[s
     return ColumnTransformer(transformers, remainder="drop", sparse_threshold=0.0)
 
 
+class ZeroChangePersistence:
+    """Predict zero temperature change, independent of the feature matrix."""
+
+    def fit(self, X: Any, y: np.ndarray) -> "ZeroChangePersistence":
+        targets = np.asarray(y)
+        self.n_outputs_ = 1 if targets.ndim == 1 else int(targets.shape[1])
+        self.single_output_ = targets.ndim == 1
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        predictions = np.zeros((len(X), self.n_outputs_), dtype=float)
+        return predictions[:, 0] if self.single_output_ else predictions
+
+
 def build_candidates(seed: int = 42) -> dict[str, Any]:
     return {
+        "zero_change_persistence": ZeroChangePersistence(),
         "ridge_alpha_0.1": Ridge(alpha=0.1),
         "ridge_alpha_1.0": Ridge(alpha=1.0),
         "ridge_alpha_10.0": Ridge(alpha=10.0),
