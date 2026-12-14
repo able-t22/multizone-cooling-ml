@@ -47,21 +47,26 @@ jobs:
           assert "heldout_test" in bmc, f"BMC training did not complete: {bmc.get('error', bmc.get('status'))}"
           assert not bmc.get("run_overlap"), f"Train/test run leakage detected: {bmc['run_overlap']}"
           assert bmc["independent_runs"] >= 5
+          bmc60 = summary["datasets"].get("bmc_60s", {})
+          assert "heldout_test" in bmc60, f"60-second BMC benchmark did not complete: {bmc60.get('error', bmc60.get('status'))}"
+          assert not bmc60.get("run_overlap"), f"60-second train/test run leakage detected: {bmc60['run_overlap']}"
           for required in [
               root / "bmc" / "metrics.json",
               root / "bmc" / "report.md",
               root / "bmc" / "best_measured_model.joblib",
               root / "bmc" / "candidate_comparison.csv",
+              root / "bmc_60s" / "metrics.json",
+              root / "bmc_60s" / "report.md",
+              root / "bmc_60s" / "best_measured_model.joblib",
           ]:
               assert required.is_file(), f"Missing expected training output: {required}"
-          print("BMC measured-data model training and grouped holdout verification passed.")
+          print("BMC measured-data one-step and ~60-second benchmarks passed.")
           print("Independent runs:", bmc["independent_runs"])
-          print("Held-out MAE:", bmc["heldout_test"]["mae"])
-          print("Held-out RMSE:", bmc["heldout_test"]["rmse"])
-          print("Held-out R2:", bmc["heldout_test"]["r2_uniform_average"])
-          aau = summary["datasets"].get("aau", {})
-          print("AAU field benchmark status:", aau.get("status", "not included"))
-          print("AAU note:", aau.get("error", "trained"))
+          print("One-step MAE / RMSE / R2:", bmc["heldout_test"]["mae"], bmc["heldout_test"]["rmse"], bmc["heldout_test"]["r2_uniform_average"])
+          print("60-second MAE / RMSE / R2:", bmc60["heldout_test"]["mae"], bmc60["heldout_test"]["rmse"], bmc60["heldout_test"]["r2_uniform_average"])
+          print("RLS one-step error, if any:", bmc.get("rls_benchmark_error"))
+          print("AAU field benchmark status:", summary["datasets"].get("aau", {}).get("status", "not included"))
+          print("AAU note:", summary["datasets"].get("aau", {}).get("error", "trained"))
           PY
       - name: Upload measured-data training artifacts
         if: always()
