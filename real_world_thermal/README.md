@@ -28,6 +28,17 @@ Important scope: CPU and chipset sensors are four measured server-component loca
 - The downloader first attempts the Zenodo record API. If the API is temporarily unavailable, it uses the v2 landing-page archive checksum (MD5 `e5b90aaaee89edcc7c7382937e5ad66e`) and verifies the archive before extraction. Existing cached archives are also checksum-verified; invalid caches are downloaded again.
 - The AAU archive uses the record's CC-BY-4.0 licence. Retain attribution when redistributing derived data.
 
+
+## Intended enclosure telemetry hand-off
+
+The public BMC/AAU datasets are not a substitute for measurements from the actual enclosure. A strict importer is provided for the canonical 3-zone/3-fan CSV schema:
+
+    python -m real_world_thermal.enclosure_telemetry path/to/enclosure_telemetry.csv
+
+The importer validates timestamps, required sensor/actuator columns and physical field units, keeps independent `run_id` values separate, generates history-v2 features from past/current values only, and creates next-observation plus approximately 60-second temperature-delta targets. It does not train a model or send actuator commands.
+
+Use the [CSV template](../templates/three_zone_enclosure_telemetry_template.csv) and follow the [enclosure telemetry hand-off guide](../docs/enclosure_telemetry_handoff.md). The [physical validation protocol](../docs/physical_validation_protocol.md) defines calibration, coupling identification, shadow-mode probing and single-fan outage tests. A measured-enclosure model and physical N−1 claim remain blocked until those actual measurements are collected and independently reviewed.
+
 ## Run the whole pipeline
 
 From the repository root, using Python 3.11 or newer (Python 3.13 is suitable):
