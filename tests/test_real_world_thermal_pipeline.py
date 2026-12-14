@@ -181,3 +181,44 @@ def test_workload_and_fan_family_normalization_preserves_broad_groups():
     assert canonical_fan_family("PID 35") == "pid"
     assert canonical_fan_family("PPID 35") == "pid"
     assert canonical_fan_family("TEAP") == "teap"
+
+
+
+def test_bmc_downloader_uses_pinned_readme_manifest_and_audits_missing_files(tmp_path: Path, monkeypatch):
+    import json
+    import requests
+    from types import SimpleNamespace
+    import real_world_thermal.pipeline as pipeline
+
+    readme = """## Dataset Inventory
+| File Name | Fan Mode | Method(Linux Governor) | Workload Description |
+|---|---|---|---|
+| 202301010000.csv | PWM 30/255 | performance | Idle |
+| 202301010001.csv | PID 35 | performance | Idle |
+"""
+
+    def fake_get(url: str, **kwargs):
+        if url == pipeline.BMC_README:
+            return SimpleNamespace(text=readme)
+        if url.endswith("/202301010000.csv"):
+            return SimpleNamespace(content=b"example-export")
+        if url.endswith("/202301010001.csv"):
+            response = requests.Response()
+            response.status_code = 404
+            response.url = url
+            raise requests.HTTPError("not found", response=response)
+        raise AssertionError(f"Unexpected URL requested: {url}")
+
+    monkeypatch.setattr(pipeline, "RAW", tmp_path)
+    monkeypatch.setattr(pipeline, "_get", fake_get)
+
+    target, provenance = pipeline.download_bmc_dataset()
+    metadata = json.loads((target / "upstream_inventory.json").read_text(encoding="utf-8"))
+
+    assert (target / "202301010000.csv").read_bytes() == b"example-export"
+    assert not (target / "202301010001.csv").exists()
+    assert metadata["files"] == ["202301010000.csv"]
+    assert metadata["files_missing_from_pinned_commit"] == ["202301010001.csv"]
+    assert provenance["files_available_at_pinned_commit"] == 1
+    assert provenance["files_missing_from_pinned_commit"] == ["202301010001.csv"]
+    assert provenance["github_contents_api_used"] is False
