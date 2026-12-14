@@ -98,6 +98,14 @@ def _get(url: str, *, timeout: int = 90, attempts: int = 4) -> requests.Response
             response = SESSION.get(url, timeout=timeout)
             response.raise_for_status()
             return response
+        except requests.HTTPError as exc:
+            # A missing file in a pinned source manifest is definitive; do not
+            # retry it four times. The caller records and skips only 404s.
+            if exc.response is not None and exc.response.status_code == 404:
+                raise
+            last_error = exc
+            if attempt + 1 < attempts:
+                time.sleep(2 ** attempt)
         except Exception as exc:
             last_error = exc
             if attempt + 1 < attempts:
@@ -147,7 +155,7 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
     if max_files > 0:
         names = names[:max_files]
 
-    downloaded, skipped, bytes_total = [], [], 0
+    downloaded, skipped, missing_at_commit, bytes_total = [], [], [], 0
     file_manifest = []
     for name in names:
         destination = target / name
@@ -156,7 +164,15 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
             bytes_total += destination.stat().st_size
         else:
             url = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/data/{name}"
-            response = _get(url)
+            try:
+                response = _get(url)
+            except requests.HTTPError as exc:
+                if exc.response is not None and exc.response.status_code == 404:
+                    # The pinned README inventory can contain stale rows.
+                    # Record the discrepancy; never silently invent or replace a file.
+                    missing_at_commit.append(name)
+                    continue
+                raise
             if not response.content:
                 raise RuntimeError(f"Pinned BMC source file is empty: {name}")
             destination.write_bytes(response.content)
@@ -171,13 +187,16 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
         "license": "MIT (upstream repository license; retain attribution)",
         "inventory": inventory,
         "files": file_manifest,
+        "files_missing_from_pinned_commit": missing_at_commit,
         "manifest_source": "Dataset Inventory table in the README at the pinned commit",
         "github_contents_api_used": False,
     }, indent=2), encoding="utf-8")
     return target, {
         "source": f"https://github.com/{BMC_REPO}",
         "commit": BMC_COMMIT,
-        "files_available": len(names),
+        "inventory_entries_in_readme": len(names),
+        "files_available_at_pinned_commit": len(file_manifest),
+        "files_missing_from_pinned_commit": missing_at_commit,
         "files_downloaded_this_run": len(downloaded),
         "files_reused_from_cache": len(skipped),
         "downloaded_bytes_or_cached_bytes": bytes_total,
