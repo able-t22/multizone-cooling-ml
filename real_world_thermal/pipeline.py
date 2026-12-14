@@ -269,6 +269,43 @@ def _normalise_bmc_sensor_scales(frame: pd.DataFrame) -> tuple[pd.DataFrame, dic
     return normalised, scales
 
 
+def add_future_horizon_targets(
+    frame: pd.DataFrame,
+    zones: list[str],
+    *,
+    horizon_seconds: float,
+    tolerance_seconds: float,
+) -> pd.DataFrame:
+    """Add first-observation-after-horizon targets without datetime-unit assumptions."""
+    result = frame.copy()
+    time_index = pd.DatetimeIndex(result["timestamp"])
+    target_times = time_index + pd.to_timedelta(horizon_seconds, unit="s")
+    future_index = np.asarray(time_index.searchsorted(target_times, side="left"), dtype=int)
+    positions = np.arange(len(result))
+    future_exists = future_index < len(result)
+    actual_horizon = np.full(len(result), np.nan, dtype=float)
+    valid_positions = positions[future_exists]
+    if len(valid_positions):
+        actual_horizon[valid_positions] = (
+            time_index.take(future_index[valid_positions])
+            - time_index.take(valid_positions)
+        ).total_seconds()
+    maximum_horizon = float(horizon_seconds) + float(tolerance_seconds)
+    horizon_valid = (
+        future_exists
+        & (actual_horizon >= float(horizon_seconds))
+        & (actual_horizon <= maximum_horizon)
+    )
+    result[f"target_{int(horizon_seconds)}s_actual_interval_seconds"] = actual_horizon
+    for zone in zones:
+        target = np.full(len(result), np.nan, dtype=float)
+        valid = positions[horizon_valid]
+        values = result[zone].to_numpy(dtype=float)
+        target[valid] = values[future_index[valid]] - values[valid]
+        result[f"target_delta_{int(horizon_seconds)}s_{zone}"] = target
+    return result
+
+
 def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     """Create one file/run of real measured component-temperature transitions."""
     frame = read_bmc_export(path)
@@ -312,25 +349,7 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     for zone in BMC_ZONES:
         frame[f"target_delta_{zone}"] = frame[zone].shift(-1) - frame[zone]
 
-    # Build a separate ~60-second target: choose the first recorded sample at
-    # or after t+60s, accepting actual horizons from 60 through 90 seconds.
-    timestamp_ns = frame["timestamp"].astype("int64").to_numpy()
-    future_index = np.searchsorted(timestamp_ns, timestamp_ns + int(60 * 1e9), side="left")
-    positions = np.arange(len(frame))
-    future_exists = future_index < len(frame)
-    actual_horizon = np.full(len(frame), np.nan, dtype=float)
-    valid_positions = positions[future_exists]
-    actual_horizon[valid_positions] = (
-        timestamp_ns[future_index[valid_positions]] - timestamp_ns[valid_positions]
-    ) / 1e9
-    horizon_valid = future_exists & (actual_horizon >= 60.0) & (actual_horizon <= 90.0)
-    frame["target_60s_actual_interval_seconds"] = actual_horizon
-    for zone in BMC_ZONES:
-        future_delta = np.full(len(frame), np.nan, dtype=float)
-        valid_pos = positions[horizon_valid]
-        zone_values = frame[zone].to_numpy(dtype=float)
-        future_delta[valid_pos] = zone_values[future_index[valid_pos]] - zone_values[valid_pos]
-        frame[f"target_delta_60s_{zone}"] = future_delta
+    frame = add_future_horizon_targets(frame, BMC_ZONES, horizon_seconds=60.0, tolerance_seconds=30.0)
 
     target_columns = [f"target_delta_{zone}" for zone in BMC_ZONES]
     frame = frame.dropna(subset=target_columns + [f"{fan}_lag1" for fan in BMC_FANS])
