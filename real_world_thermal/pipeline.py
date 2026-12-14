@@ -583,19 +583,17 @@ def run_grouped_benchmark(
     n_groups = groups.nunique()
     if n_groups < 5:
         raise ValueError(f"{dataset_name}: need at least five independent runs; found {n_groups}")
-    numeric_features = [
-        c for c in numeric_candidates
-        if c in frame.columns and pd.to_numeric(frame[c], errors="coerce").notna().any()
-    ]
-    categorical_features = [
-        c for c in categorical_candidates
-        if c in frame.columns and frame[c].notna().any()
-    ]
+    # Start with schema-available columns; feature availability is decided
+    # from training runs only, never from held-out test values.
+    numeric_features = [c for c in numeric_candidates if c in frame.columns]
+    categorical_features = [c for c in categorical_candidates if c in frame.columns]
     feature_cols = numeric_features + categorical_features
     if not feature_cols:
         raise ValueError(f"{dataset_name}: no usable model features found")
     target_frame = frame[target_cols].apply(pd.to_numeric, errors="coerce")
-    usable = frame[feature_cols + ["run_id"]].copy()
+    auxiliary = [c for c in ["timestamp", "source_file", "target_interval_seconds"] if c in frame.columns]
+    usable_cols = list(dict.fromkeys(feature_cols + ["run_id"] + auxiliary))
+    usable = frame[usable_cols].copy()
     usable[target_cols] = target_frame
     usable = usable.dropna(subset=target_cols + ["run_id"]).reset_index(drop=True)
     groups = usable["run_id"].astype(str)
@@ -608,6 +606,16 @@ def run_grouped_benchmark(
     train_idx, test_idx = next(splitter.split(X, y, groups))
     train = usable.iloc[train_idx].reset_index(drop=True)
     test = usable.iloc[test_idx].reset_index(drop=True)
+    numeric_features = [
+        c for c in numeric_features
+        if pd.to_numeric(train[c], errors="coerce").notna().any()
+    ]
+    categorical_features = [
+        c for c in categorical_features if train[c].notna().any()
+    ]
+    feature_cols = numeric_features + categorical_features
+    if not feature_cols:
+        raise ValueError(f"{dataset_name}: all candidate features are missing in training runs")
     X_train, X_test = train[feature_cols], test[feature_cols]
     y_train, y_test = y[train_idx], y[test_idx]
     g_train = train["run_id"].astype(str).to_numpy()
