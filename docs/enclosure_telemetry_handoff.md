@@ -1,0 +1,43 @@
+# Three-zone enclosure telemetry hand-off
+
+Use [the CSV template](../templates/three_zone_enclosure_telemetry_template.csv) when logging measurements from the actual enclosure.
+
+## Required columns
+
+The importer currently expects these canonical fields:
+
+- `timestamp_utc`: timestamp with an explicit UTC offset or `Z`.
+- `run_id`: independent experiment identifier. Use the same ID for all rows from one continuous experiment.
+- `ambient_temperature_c`.
+- `zone_1_temperature_c`, `zone_2_temperature_c`, `zone_3_temperature_c`.
+- `zone_1_heat_input_w`, `zone_2_heat_input_w`, `zone_3_heat_input_w`.
+- `fan_1_command_pct`, `fan_2_command_pct`, `fan_3_command_pct`.
+- `fan_1_rpm`, `fan_2_rpm`, `fan_3_rpm`.
+
+Optional columns such as `test_case`, `operator`, `hardware_revision`, fan/system power, fault labels, and controller actions are retained in the processed data when present.
+
+**Command alignment:** each fan command and zone heat-input value must describe the command/load active over the interval beginning at that row's timestamp and ending at the next row in the same run. Do not log a command change only after the corresponding temperature response; that would misalign cause and effect. Record actual measured RPM separately from commanded percentage.
+
+Use calibrated sensor outputs in degrees Celsius, measured power in watts, tachometer speed in RPM and fan command in percent from 0 to 100. Do not convert an actuator's native command units to percent without documenting the mapping.
+
+## Validate and prepare
+
+From the repository root:
+
+```bash
+python -m real_world_thermal.enclosure_telemetry path/to/enclosure_telemetry.csv
+```
+
+Or specify another output folder:
+
+```bash
+python -m real_world_thermal.enclosure_telemetry path/to/enclosure_telemetry.csv --output-dir real_world_thermal/outputs/enclosure
+```
+
+The importer rejects missing required columns, invalid timestamps, missing required numeric samples, duplicate timestamps within a run, negative heat input/RPM and fan commands outside 0–100%. It keeps each `run_id` isolated, then creates one-step and approximately 60-second temperature-delta labels plus history-v2 features using past/current observations only.
+
+Outputs:
+- `enclosure_temperature_transitions.csv` — prepared transition rows;
+- `enclosure_preparation_audit.json` — source SHA-256, row/run counts, excluded rows, sample intervals and evidence limitations.
+
+This prepares actual enclosure telemetry for subsequent model training. It does **not** train a model, verify calibration, write to actuators, or validate safety. The three-zone CSV must still be collected, calibrated and reviewed before the measured-enclosure model can be trained or connected to MPC.
