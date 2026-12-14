@@ -71,12 +71,20 @@ BMC_HISTORY_FEATURES = (
     ["previous_interval_seconds"] +
     [f"previous_delta_{column}" for column in BMC_ZONES]
 )
+BMC_EXTENDED_HISTORY_FEATURES = (
+    ["previous_two_step_interval_seconds"] +
+    [f"previous_delta_{column}" for column in BMC_FANS] +
+    [f"previous_slope_{column}" for column in BMC_ZONES + BMC_FANS] +
+    [f"previous_two_step_delta_{column}" for column in BMC_ZONES + BMC_FANS] +
+    [f"previous_two_step_slope_{column}" for column in BMC_ZONES + BMC_FANS]
+)
 BMC_NUMERIC_CANDIDATES = (
     BMC_ZONES + BMC_FANS + [f"{c}_lag1" for c in BMC_FANS] +
     ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp",
      "PSU1_FAN", "PSU2_FAN", "PSU1_Inlet", "PSU2_Inlet",
      "PSU1_Total_Power", "PSU2_Total_Power", "PSU1_VIN", "PSU2_VIN",
-     "PSU1_CIN", "PSU2_CIN", "workload_vm_count"] + BMC_HISTORY_FEATURES
+     "PSU1_CIN", "PSU2_CIN", "workload_vm_count"] +
+    BMC_HISTORY_FEATURES + BMC_EXTENDED_HISTORY_FEATURES
 )
 BMC_CATEGORICAL = ["fan_mode", "governor", "workload_label"]
 AAU_FEATURES = [
@@ -86,6 +94,12 @@ AAU_FEATURES = [
 AAU_HISTORY_FEATURES = (
     ["previous_interval_seconds"] +
     [f"previous_delta_{column}" for column in AAU_FEATURES]
+)
+AAU_EXTENDED_HISTORY_FEATURES = (
+    ["previous_two_step_interval_seconds"] +
+    [f"previous_slope_{column}" for column in AAU_FEATURES] +
+    [f"previous_two_step_delta_{column}" for column in AAU_FEATURES] +
+    [f"previous_two_step_slope_{column}" for column in AAU_FEATURES]
 )
 AAU_TARGET = ["target_delta_inlet_temperature"]
 
@@ -442,8 +456,27 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     frame["previous_interval_seconds"] = (
         frame["timestamp"] - frame["timestamp"].shift(1)
     ).dt.total_seconds()
-    for zone in BMC_ZONES:
-        frame[f"previous_delta_{zone}"] = frame[zone].diff()
+    frame["previous_two_step_interval_seconds"] = (
+        frame["timestamp"] - frame["timestamp"].shift(2)
+    ).dt.total_seconds()
+    valid_previous_interval = frame["previous_interval_seconds"].where(
+        frame["previous_interval_seconds"] > 0
+    )
+    valid_two_step_interval = frame["previous_two_step_interval_seconds"].where(
+        frame["previous_two_step_interval_seconds"] > 0
+    )
+    for sensor in BMC_ZONES + BMC_FANS:
+        previous_delta = frame[sensor].diff()
+        if sensor in BMC_ZONES:
+            frame[f"previous_delta_{sensor}"] = previous_delta
+        else:
+            frame[f"previous_delta_{sensor}"] = previous_delta
+        frame[f"previous_slope_{sensor}"] = previous_delta / valid_previous_interval
+        previous_two_step_delta = frame[sensor].diff(2)
+        frame[f"previous_two_step_delta_{sensor}"] = previous_two_step_delta
+        frame[f"previous_two_step_slope_{sensor}"] = (
+            previous_two_step_delta / valid_two_step_interval
+        )
 
     run_meta = metadata.get(path.name, {})
     fan_mode = run_meta.get("fan_mode", "unknown")
@@ -733,8 +766,26 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             frame["previous_interval_seconds"] = (
                 frame["timestamp"] - frame["timestamp"].shift(1)
             ).dt.total_seconds()
+            frame["previous_two_step_interval_seconds"] = (
+                frame["timestamp"] - frame["timestamp"].shift(2)
+            ).dt.total_seconds()
+            valid_previous_interval = frame["previous_interval_seconds"].where(
+                frame["previous_interval_seconds"] > 0
+            )
+            valid_two_step_interval = frame["previous_two_step_interval_seconds"].where(
+                frame["previous_two_step_interval_seconds"] > 0
+            )
             for feature in AAU_FEATURES:
-                frame[f"previous_delta_{feature}"] = frame[feature].diff()
+                previous_delta = frame[feature].diff()
+                frame[f"previous_delta_{feature}"] = previous_delta
+                frame[f"previous_slope_{feature}"] = (
+                    previous_delta / valid_previous_interval
+                )
+                previous_two_step_delta = frame[feature].diff(2)
+                frame[f"previous_two_step_delta_{feature}"] = previous_two_step_delta
+                frame[f"previous_two_step_slope_{feature}"] = (
+                    previous_two_step_delta / valid_two_step_interval
+                )
             if len(frame) < 4:
                 reason = "fewer than four valid timestamped measurements"
                 skipped.append({"file": path.name, "reason": reason})
@@ -756,7 +807,7 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             if len(frame):
                 selected = (
                     ["timestamp", "run_id"] + AAU_FEATURES + AAU_HISTORY_FEATURES
-                    + AAU_TARGET + ["target_interval_seconds"]
+                    + AAU_EXTENDED_HISTORY_FEATURES + AAU_TARGET + ["target_interval_seconds"]
                 )
                 runs.append(frame[selected])
                 file_record.update({"status": "included", "rows": int(len(frame)),
@@ -1397,7 +1448,9 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
             metrics = run_grouped_benchmark(
                 frame,
                 target_cols=AAU_TARGET,
-                numeric_candidates=AAU_FEATURES + AAU_HISTORY_FEATURES,
+                numeric_candidates=(
+                    AAU_FEATURES + AAU_HISTORY_FEATURES + AAU_EXTENDED_HISTORY_FEATURES
+                ),
                 categorical_candidates=[],
                 dataset_name="AAU measured server-room field data",
                 output_dir=OUT / "aau",
