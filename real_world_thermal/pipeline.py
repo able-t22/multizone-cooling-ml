@@ -202,6 +202,7 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
         "downloaded_bytes_or_cached_bytes": bytes_total,
         "inventory_entries_with_scenario_metadata": len(inventory),
         "manifest_source": "pinned README Dataset Inventory; GitHub Contents API listing avoided",
+        "github_contents_api_used": False,
         "collector_source": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
         "collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
         "collector_scale_transform": BMC_SCALE_TRANSFORM,
