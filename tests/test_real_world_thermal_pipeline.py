@@ -5,6 +5,7 @@ import pandas as pd
 
 from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
+    _normalise_bmc_sensor_scales,
 )
 
 def test_parse_bmc_inventory_extracts_run_metadata():
@@ -68,8 +69,8 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
 
     path = tmp_path / "BaselineTest_25percent.csv"
     header = ";".join([
-        "Time", "Inlet Temp. Avg." + chr(160), "Outlet Temp. Avg.",
-        "Cooling Supply Avg.", "Cooling Return Avg.", "PIT", "PDC",
+        "Time", "Inlet Temp Avg" + chr(160), "Outlet Avg Temp",
+        "Cooling Supply Average", "Cooling Return Average", "P_IT", "P_DC",
     ])
     rows = [
         "2025-01-01 00:00:00;24.0;30.0;18.0;25.0;10.0;15.0",
@@ -82,3 +83,30 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
     assert len(processed) == 3
     assert metadata["independent_runs"] == 1
     assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
+
+
+def test_bmc_sensor_scale_normalization_is_recorded_and_converts_units():
+    raw = pd.DataFrame({
+        "Cpu1_Temp": [54000.0, 54100.0],
+        "Cpu2_Temp": [52000.0, 52100.0],
+        "Chipset_Temp": [49000.0, 49100.0],
+        "Chipset2_Temp": [50000.0, 50100.0],
+        "Inlet_Temp": [39000.0, 39100.0],
+        "Outlet_Temp": [41000.0, 41100.0],
+        "PSU1_Inlet": [38000.0, 38100.0],
+        "PSU2_Inlet": [38000.0, 38100.0],
+        "PSU1_Total_Power": [151000000.0, 152000000.0],
+        "PSU2_Total_Power": [149000000.0, 150000000.0],
+        "PSU1_VIN": [230000.0, 231000.0],
+        "PSU2_VIN": [230000.0, 231000.0],
+        "PSU1_CIN": [600.0, 610.0],
+        "PSU2_CIN": [590.0, 600.0],
+    })
+    normalized, divisors = _normalise_bmc_sensor_scales(raw)
+    assert normalized["Cpu1_Temp"].iloc[0] == 54.0
+    assert normalized["Inlet_Temp"].iloc[0] == 39.0
+    assert normalized["PSU1_Total_Power"].iloc[0] == 151.0
+    assert normalized["PSU1_VIN"].iloc[0] == 230.0
+    assert normalized["PSU1_CIN"].iloc[0] == 0.6
+    assert divisors["temperature_divisor"] == 1000.0
+    assert divisors["PSU1_Total_Power_divisor"] == 1000000.0
