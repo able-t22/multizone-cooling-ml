@@ -35,6 +35,34 @@ jobs:
         run: python -m pytest tests/test_real_world_thermal_pipeline.py -q
       - name: Run real-measurement pipeline
         run: python -m real_world_thermal.pipeline --all
+      - name: Verify measured-data training results
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("real_world_thermal/outputs")
+          summary = json.loads((root / "real_world_pipeline_summary.json").read_text())
+          bmc = summary["datasets"]["bmc"]
+          assert "heldout_test" in bmc, f"BMC training did not complete: {bmc.get('error', bmc.get('status'))}"
+          assert not bmc.get("run_overlap"), f"Train/test run leakage detected: {bmc['run_overlap']}"
+          assert bmc["independent_runs"] >= 5
+          for required in [
+              root / "bmc" / "metrics.json",
+              root / "bmc" / "report.md",
+              root / "bmc" / "best_measured_model.joblib",
+              root / "bmc" / "candidate_comparison.csv",
+          ]:
+              assert required.is_file(), f"Missing expected training output: {required}"
+          print("BMC measured-data model training and grouped holdout verification passed.")
+          print("Independent runs:", bmc["independent_runs"])
+          print("Held-out MAE:", bmc["heldout_test"]["mae"])
+          print("Held-out RMSE:", bmc["heldout_test"]["rmse"])
+          print("Held-out R2:", bmc["heldout_test"]["r2_uniform_average"])
+          aau = summary["datasets"].get("aau", {})
+          print("AAU field benchmark status:", aau.get("status", "not included"))
+          print("AAU note:", aau.get("error", "trained"))
+          PY
       - name: Upload measured-data training artifacts
         if: always()
         uses: actions/upload-artifact@v4
