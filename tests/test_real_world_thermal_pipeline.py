@@ -60,6 +60,8 @@ def test_bmc_run_filters_non_bmc_rows_and_aligns_next_sample(tmp_path: Path):
     assert (run['Cpu1_Temp'] < 100).all()
     assert run.iloc[0]['target_delta_Cpu1_Temp'] == 1.0
     assert run.iloc[0]['FAN1_lag1'] == 1500
+    assert run.iloc[0]['previous_delta_Cpu1_Temp'] == 1.0
+    assert run.iloc[0]['previous_interval_seconds'] == 60.0
     assert (run['target_interval_seconds'] > 0).all()
     assert run.columns.is_unique
 
@@ -83,6 +85,9 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
     assert len(processed) == 3
     assert metadata["independent_runs"] == 1
     assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
+    assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
+    assert abs(processed.iloc[1]["previous_delta_Inlet Temp. Avg."] - 0.2) < 1e-9
+    assert processed.iloc[1]["previous_interval_seconds"] == 60.0
 
 
 def test_bmc_sensor_scale_normalization_is_recorded_and_converts_units():
@@ -148,3 +153,6 @@ def test_aau_numeric_time_is_interpreted_as_elapsed_seconds(tmp_path: Path):
     assert metadata["independent_runs"] == 1
     assert metadata["median_sample_interval_seconds"] == 2.0
     assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
+    assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
+    assert processed.iloc[1]["previous_interval_seconds"] == 2.0
+    assert processed.iloc[1]["previous_delta_Inlet Temp. Avg."] == 0.2
