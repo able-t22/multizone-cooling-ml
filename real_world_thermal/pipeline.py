@@ -1189,9 +1189,13 @@ def run_grouped_benchmark(
     frame: pd.DataFrame, *, target_cols: list[str], numeric_candidates: list[str],
     categorical_candidates: list[str], dataset_name: str, output_dir: Path,
     include_rls: bool = False, seed: int = 42,
+    evidence_type: str | None = None,
 ) -> dict[str, Any]:
     """Group-held-out benchmark with CV only on training runs."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    evidence_label = evidence_type or (
+        f"measured public telemetry; benchmark is specific to {dataset_name}"
+    )
     groups = frame["run_id"].astype(str)
     n_groups = groups.nunique()
     if n_groups < 5:
@@ -1316,7 +1320,7 @@ def run_grouped_benchmark(
             100.0 * (persistence_metrics["mae"] - best_metrics["mae"]) / persistence_metrics["mae"]
             if persistence_metrics["mae"] > 0 else None
         ),
-        "evidence_type": "measured public telemetry; benchmark is specific to this source hardware",
+        "evidence_type": evidence_label,
     }
 
     # RLS is benchmarked on the same BMC data as a sequential linear estimator.
@@ -1369,7 +1373,7 @@ def run_grouped_benchmark(
                 "features_numeric": numeric_features,
                 "features_categorical": categorical_features,
                 "targets": target_cols,
-                "evidence_type": "measured BMC telemetry; server-specific model",
+                "evidence_type": evidence_label,
             }, output_dir / "bmc_rls_model.joblib")
         except Exception as exc:
             results["rls_benchmark_error"] = str(exc)
@@ -1381,7 +1385,7 @@ def run_grouped_benchmark(
         "categorical_features": categorical_features,
         "targets": target_cols,
         "dataset": dataset_name,
-        "evidence_type": "measured public telemetry; not a three-zone enclosure validation",
+        "evidence_type": evidence_label,
     }, output_dir / "best_measured_model.joblib")
 
     prediction_frame = test[["run_id"] + (["timestamp"] if "timestamp" in test else [])].copy()
