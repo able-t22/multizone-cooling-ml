@@ -107,13 +107,22 @@ jobs:
           print("Horizon summary:", horizon["results"])
 
           aau = summary["datasets"].get("aau", {})
-          if aau.get("status") == "trained_and_evaluated":
-              assert aau.get("independent_runs", 0) >= 5
-              assert aau.get("provenance", {}).get("checksum_verified") is True
-              print("AAU field benchmark passed; archive checksum verified.")
-          else:
-              print("AAU field benchmark unavailable in this run:")
-              print(aau.get("error", aau.get("status", "not included")))
+          assert aau.get("status") == "trained_and_evaluated", (
+              "AAU field benchmark did not complete: "
+              f"{aau.get('error', aau.get('status', 'missing'))}"
+          )
+          assert aau.get("independent_runs", 0) >= 5
+          assert aau.get("provenance", {}).get("checksum_verified") is True
+          assert not aau.get("run_overlap"), f"AAU train/test run leakage detected: {aau['run_overlap']}"
+          for required in [
+              root / "aau" / "metrics.json",
+              root / "aau" / "report.md",
+              root / "aau" / "best_measured_model.joblib",
+          ]:
+              assert required.is_file(), f"Missing AAU training output: {required}"
+          print("AAU field benchmark passed; archive checksum verified.")
+          print("AAU independent runs:", aau["independent_runs"])
+          print("AAU held-out MAE / RMSE / R2:", aau["heldout_test"]["mae"], aau["heldout_test"]["rmse"], aau["heldout_test"]["r2_uniform_average"])
           PY
       - name: Upload measured-data training artifacts
         if: always()
