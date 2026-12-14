@@ -77,7 +77,7 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
         "2025-01-01 00:02:00;24.4;30.3;18.1;25.2;10.3;15.3",
         "2025-01-01 00:03:00;24.5;30.4;18.1;25.2;10.4;15.4",
     ]
-    path.write_text("\\n".join([header] + rows) + "\\n", encoding="utf-8")
+    path.write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
     processed, metadata = prepare_aau_dataset(tmp_path, tmp_path / "processed")
     assert len(processed) == 3
     assert metadata["independent_runs"] == 1
