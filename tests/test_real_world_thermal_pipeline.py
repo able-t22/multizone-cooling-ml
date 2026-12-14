@@ -155,4 +155,4 @@ def test_aau_numeric_time_is_interpreted_as_elapsed_seconds(tmp_path: Path):
     assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
     assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
     assert processed.iloc[1]["previous_interval_seconds"] == 2.0
-    assert processed.iloc[1]["previous_delta_Inlet Temp. Avg."] == 0.2
+    assert abs(processed.iloc[1]["previous_delta_Inlet Temp. Avg."] - 0.2) < 1e-9
