@@ -14,7 +14,7 @@ This is a separate research pipeline. It does not replace or modify the syntheti
 
 Important scope: CPU and chipset sensors are four measured server-component locations. They are not the same as three independent zones in the proposed enclosure. Results are labelled as a measured-server benchmark and must not be presented as validation of the patent's exact three-zone geometry.
 
-**Sensor-unit normalisation:** the upstream BMC collector formats Redfish values using `Value * 10**Scale`, but the exported CSV files do not retain the per-sensor Scale metadata. The files show run-level powers-of-ten differences for temperature and PSU channels. The pipeline therefore applies explicit magnitude-based divisors (temperature, PSU power, voltage and current), stores the divisors in each run's `unit_normalization_json`, and includes the choices in the metrics report. These inferred engineering-unit conversions require confirmation against the original BMC sensor metadata before hardware engineering use. Fan mode remains categorical because fixed PWM values and PID temperature set-points are different quantities.
+**Sensor-unit normalisation:** the pinned upstream collector, `scripts/controller/fetchbmc.py`, reads OpenBMC `/xyz/openbmc_project/sensors/enumerate` and stores `round(Value * 10**Scale, 2)` in InfluxDB. The collector does not write the original per-sensor `Scale` value or `ReadingUnits` into the exported row, so exact scale reconstruction from the public CSV alone is impossible. The pipeline therefore applies auditable run-wise magnitude-based divisors (temperature, PSU power, voltage and current), preserves the original numeric export in `source_export_*` columns, and records the collector revision, collector-file hash and inferred divisors in `unit_normalization_json`. These inferred engineering-unit conversions must be confirmed against the original BMC sensor metadata before hardware engineering use. Fan mode remains categorical because fixed PWM values and PID temperature set-points are different quantities.
 
 ## 2. AAU measured server-room field dataset (separate facility-level benchmark)
 
@@ -42,6 +42,19 @@ Useful variants:
     python -m real_world_thermal.pipeline --aau-only
     # Force source downloads again
     python -m real_world_thermal.pipeline --all --refresh
+
+## Paired feature ablation and operating-condition generalization
+
+After the main ingestion/training pipeline, run:
+
+    python -m real_world_thermal.feature_ablation --seeds 42 7 21 84 123
+
+This performs a fixed Ridge(alpha=10) sensitivity study with paired, run-disjoint holdouts, comparing base telemetry features against the same features plus backward-looking temperature deltas and prior sample interval. It also performs leave-one-workload-family-out and leave-one-fan-controller-family-out tests where a category has at least five independent source runs.
+
+Outputs are saved under `real_world_thermal/outputs/feature_ablation/`:
+- `summary.json`, `report.md`, `metrics.csv`, and `per_run_metrics.csv`.
+
+This fixed-estimator study isolates feature sensitivity; it is not the grouped-CV champion model-selection result. It reports zero-change persistence on every split so a lower MAE than another ML model is not mistaken for a useful predictor.
 
 ## What training/evaluation does
 
