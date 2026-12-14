@@ -91,5 +91,6 @@ jobs:
           path: |
             real_world_thermal/outputs/**
             real_world_thermal/data/processed/**
+            real_world_thermal/bmc_file_manifest.json
           if-no-files-found: warn
           retention-days: 90
