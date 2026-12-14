@@ -45,7 +45,7 @@ REQUIRED_NUMERIC_COLUMNS = [AMBIENT] + ZONES + HEAT_INPUTS + FAN_COMMANDS + FAN_
 SENSOR_FEATURE_COLUMNS = REQUIRED_NUMERIC_COLUMNS
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "outputs" / "enclosure"
 _EXPLICIT_TIMEZONE = re.compile(
-    r"^.+[Tt ]\\d{2}:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?(?:[zZ]|[+-]\\d{2}:?\\d{2})$"
+    r"^.+[Tt ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:[zZ]|[+-]\d{2}:?\d{2})$"
 )
 
 
