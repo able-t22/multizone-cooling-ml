@@ -30,6 +30,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import requests
+from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import ExtraTreesRegressor, RandomForestRegressor
 from sklearn.impute import SimpleImputer
@@ -979,7 +980,7 @@ def build_preprocessor(numeric_features: list[str], categorical_features: list[s
     return ColumnTransformer(transformers, remainder="drop", sparse_threshold=0.0)
 
 
-class ZeroChangePersistence:
+class ZeroChangePersistence(BaseEstimator, RegressorMixin):
     """Predict zero temperature change, independent of the feature matrix."""
 
     def fit(self, X: Any, y: np.ndarray) -> "ZeroChangePersistence":
