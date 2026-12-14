@@ -944,6 +944,15 @@ def run_grouped_benchmark(
     ])
     best_pipeline.fit(X_train, y_train)
     best_pred = np.asarray(best_pipeline.predict(X_test), dtype=float)
+    # Single-output estimators may return shape (n_samples,) rather than
+    # (n_samples, 1). Keep all downstream export/indexing code two-dimensional.
+    if best_pred.ndim == 1:
+        best_pred = best_pred.reshape(-1, 1)
+    if best_pred.ndim != 2 or best_pred.shape[1] != len(target_cols):
+        raise ValueError(
+            f"{dataset_name}: prediction shape {best_pred.shape} is incompatible "
+            f"with {len(target_cols)} target columns"
+        )
     best_metrics = _metric_bundle(y_test, best_pred, target_cols)
     train_pred = np.asarray(best_pipeline.predict(X_train), dtype=float)
     train_metrics = _metric_bundle(y_train, train_pred, target_cols)
