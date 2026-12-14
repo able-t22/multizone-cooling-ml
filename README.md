@@ -113,7 +113,7 @@ The branch `research/real-world-thermal-ml` contains a separate pipeline for two
 
 The current measured-data study is not ready for autonomous control: the BMC one-step model does not beat zero-change persistence on held-out MAE, and the fixed-estimator feature ablation loses to persistence for unseen fan families and most unseen workload families. The approximately 60-second task is more promising on the sampled random run splits, but it is not consistently better on every split and does not validate transfer to the intended enclosure.
 
-Run instructions and evidence limits are in [the measured-data pipeline guide](real_world_thermal/README.md). Physical acceptance tests are specified in [the hardware validation protocol](docs/physical_validation_protocol.md).
+Run instructions and evidence limits are in [the measured-data pipeline guide](real_world_thermal/README.md). The intended enclosure has a [three-zone telemetry CSV template](templates/three_zone_enclosure_telemetry_template.csv) and [CSV hand-off importer guide](docs/enclosure_telemetry_handoff.md). Physical acceptance tests are specified in [the hardware validation protocol](docs/physical_validation_protocol.md).
 
 ## Scope and limitations
 
