@@ -10,7 +10,7 @@ from real_world_thermal.pipeline import (
     BMC_FILE_MANIFEST_PATH, BMC_COMMIT,
 )
 from real_world_thermal.feature_ablation import (
-    canonical_workload_family, canonical_fan_family,
+    canonical_workload_family, canonical_fan_family, _fit_predict,
 )
 
 def test_parse_bmc_inventory_extracts_run_metadata():
@@ -269,3 +269,24 @@ def test_bmc_downloader_uses_tree_manifest_and_verifies_git_blob_sha(tmp_path: P
     assert metadata["file_sha_and_size_verified"] is True
     assert provenance["files_available_at_pinned_commit"] == 1
     assert provenance["github_contents_api_used"] is False
+
+
+def test_ablation_prediction_keeps_test_metadata_aligned_after_target_filtering():
+    train = pd.DataFrame({
+        "run_id": ["train-a", "train-b", "train-c"],
+        "feature": [0.0, 1.0, 2.0],
+        "target": [0.0, 1.0, 2.0],
+    })
+    test = pd.DataFrame({
+        "run_id": ["heldout-a", "target-missing", "heldout-b"],
+        "feature": [0.5, 1.5, 2.5],
+        "target": [0.5, float("nan"), 2.5],
+    })
+
+    y_true, prediction, scored_train, scored_test = _fit_predict(
+        train, test, ["target"], ["feature"], [],
+    )
+
+    assert len(y_true) == len(prediction) == 2
+    assert scored_train["run_id"].tolist() == ["train-a", "train-b", "train-c"]
+    assert scored_test["run_id"].tolist() == ["heldout-a", "heldout-b"]
