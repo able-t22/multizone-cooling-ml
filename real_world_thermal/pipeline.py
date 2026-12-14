@@ -55,6 +55,20 @@ BMC_COLLECTOR_BLOB_SHA = "f5e0318a1c2cf547c2205f6255a761707455e826"
 BMC_SCALE_TRANSFORM = "round(Value * 10**Scale, 2)"
 AAU_RECORD_ID = "24831920"
 AAU_RECORD_URL = f"https://zenodo.org/api/records/{AAU_RECORD_ID}"
+# The official Zenodo landing page identifies the current v2 AAU archive and
+# publishes this MD5 checksum. It permits integrity-checked download even when
+# the record-metadata API is temporarily unavailable.
+AAU_RECORD_VERSION_FALLBACK = "v2"
+AAU_RECORD_TITLE_FALLBACK = (
+    "Dataset for Field Validation of KPI-Informed Energy Efficiency "
+    "Improvements in Two Small Data Centers"
+)
+AAU_ARCHIVE_NAME = "AAU.tar.xz"
+AAU_ARCHIVE_MD5 = "e5b90aaaee89edcc7c7382937e5ad66e"
+AAU_ARCHIVE_URLS = (
+    f"https://zenodo.org/records/{AAU_RECORD_ID}/files/{AAU_ARCHIVE_NAME}?download=1",
+    f"https://zenodo.org/api/records/{AAU_RECORD_ID}/files/{AAU_ARCHIVE_NAME}/content",
+)
 
 BMC_ZONES = ["Cpu1_Temp", "Cpu2_Temp", "Chipset_Temp", "Chipset2_Temp"]
 BMC_FANS = ["FAN1", "FAN2", "FAN3", "FAN4"]
@@ -616,18 +630,94 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
 
 
 def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]]:
-    """Download and safely unpack the AAU field-validation archive from Zenodo."""
+    """Download, checksum-verify and safely unpack the AAU field archive.
+
+    Zenodo's record API can intermittently return gateway errors. In that case
+    the current v2 landing-page metadata provides a pinned MD5 fallback, so a
+    direct archive download can still be verified instead of silently skipped.
+    """
     target = RAW / "aau_field"
     target.mkdir(parents=True, exist_ok=True)
-    archive = target / "AAU.tar.xz"
-    record = _get(AAU_RECORD_URL).json()
-    file_info = next((f for f in record.get("files", []) if f.get("key") == "AAU.tar.xz"), None)
-    if file_info is None:
-        raise RuntimeError(f"Zenodo record {AAU_RECORD_ID} does not list AAU.tar.xz")
-    if refresh or not archive.exists():
-        url = f"https://zenodo.org/records/{AAU_RECORD_ID}/files/AAU.tar.xz?download=1"
-        response = _get(url, timeout=180)
-        archive.write_bytes(response.content)
+    archive = target / AAU_ARCHIVE_NAME
+
+    record: dict[str, Any] = {}
+    metadata_error: str | None = None
+    metadata_source = "Zenodo record API"
+    file_info: dict[str, Any] = {}
+    try:
+        record = _get(AAU_RECORD_URL, timeout=45, attempts=2).json()
+        file_info = next(
+            (item for item in record.get("files", [])
+             if item.get("key") == AAU_ARCHIVE_NAME),
+            {},
+        )
+        if not file_info:
+            raise RuntimeError(
+                f"Zenodo record {AAU_RECORD_ID} does not list {AAU_ARCHIVE_NAME}"
+            )
+    except Exception as exc:
+        metadata_error = f"{type(exc).__name__}: {exc}"
+        metadata_source = "pinned Zenodo v2 landing-page metadata fallback"
+        file_info = {
+            "key": AAU_ARCHIVE_NAME,
+            "checksum": f"md5:{AAU_ARCHIVE_MD5}",
+            "size": None,
+        }
+
+    checksum_text = str(file_info.get("checksum") or "")
+    if ":" in checksum_text:
+        checksum_algorithm, expected_checksum = checksum_text.split(":", 1)
+        checksum_algorithm = checksum_algorithm.lower().strip()
+        expected_checksum = expected_checksum.lower().strip()
+    else:
+        checksum_algorithm, expected_checksum = "md5", AAU_ARCHIVE_MD5
+    if checksum_algorithm not in {"md5", "sha256"}:
+        raise RuntimeError(
+            f"Unsupported Zenodo checksum algorithm: {checksum_algorithm!r}"
+        )
+
+    def archive_matches(path: Path) -> bool:
+        if not path.is_file() or path.stat().st_size == 0:
+            return False
+        digest = hashlib.new(checksum_algorithm, path.read_bytes()).hexdigest()
+        return digest.lower() == expected_checksum
+
+    cache_valid = archive_matches(archive)
+    downloaded_from: str | None = None
+    if refresh or not cache_valid:
+        download_errors: list[str] = []
+        downloaded = False
+        for url in AAU_ARCHIVE_URLS:
+            try:
+                response = _get(url, timeout=180, attempts=2)
+                payload = response.content
+                digest = hashlib.new(checksum_algorithm, payload).hexdigest()
+                if digest.lower() != expected_checksum:
+                    raise RuntimeError(
+                        f"checksum mismatch ({checksum_algorithm}): "
+                        f"expected {expected_checksum}, received {digest}"
+                    )
+                temporary = archive.with_suffix(archive.suffix + ".part")
+                temporary.write_bytes(payload)
+                temporary.replace(archive)
+                downloaded_from = url
+                downloaded = True
+                break
+            except Exception as exc:
+                download_errors.append(f"{url}: {type(exc).__name__}: {exc}")
+        if not downloaded:
+            raise RuntimeError(
+                "Unable to obtain an integrity-verified AAU archive. "
+                + " | ".join(download_errors)
+            )
+    elif not checksum_text:
+        # The fallback checksum is always populated above; this branch is kept
+        # defensive so provenance cannot claim a checksum that was not checked.
+        raise RuntimeError("AAU archive checksum was not available")
+
+    if not archive_matches(archive):
+        raise RuntimeError("AAU archive failed its post-download checksum verification")
+
     extracted = target / "extracted"
     extracted.mkdir(exist_ok=True)
     # Clear only this generated extraction directory to prevent stale files.
@@ -637,8 +727,11 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
         elif existing.is_dir():
             import shutil
             shutil.rmtree(existing)
+
     archive_members: list[str] = []
     extracted_files: list[str] = []
+    seen_basenames: set[str] = set()
+    total_unpacked = 0
     # Dataset documentation describes CSV files, but file extensions are not
     # guaranteed by archive packaging; inspect/extract regular files safely.
     with tarfile.open(archive, mode="r:xz") as tar:
@@ -649,6 +742,14 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
             basename = Path(member.name).name
             if not basename or basename in {".", ".."}:
                 continue
+            if basename in seen_basenames:
+                raise RuntimeError(
+                    f"AAU archive contains duplicate basenames: {basename}"
+                )
+            seen_basenames.add(basename)
+            total_unpacked += int(member.size)
+            if total_unpacked > 256 * 1024 * 1024:
+                raise RuntimeError("AAU archive exceeds the 256 MiB extraction safety limit")
             suffix = Path(basename).suffix.lower()
             if suffix not in {".csv", ".txt"}:
                 basename = basename + ".csv"
@@ -658,19 +759,33 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
             destination = extracted / basename
             destination.write_bytes(source.read())
             extracted_files.append(basename)
+
+    if not extracted_files:
+        raise RuntimeError("Verified AAU archive contained no extractable CSV/TXT files")
+
+    metadata = record.get("metadata", {})
     return extracted, {
         "source": f"https://zenodo.org/records/{AAU_RECORD_ID}",
         "doi": record.get("doi", "10.5281/zenodo.24831920"),
-        "record_title": record.get("metadata", {}).get("title", ""),
-        "version": record.get("metadata", {}).get("version", "see Zenodo record"),
-        "archive": "AAU.tar.xz",
+        "record_title": metadata.get("title", AAU_RECORD_TITLE_FALLBACK),
+        "version": metadata.get("version", AAU_RECORD_VERSION_FALLBACK),
+        "archive": AAU_ARCHIVE_NAME,
         "archive_size_bytes": int(archive.stat().st_size),
-        "license": record.get("metadata", {}).get("license", {}).get("id", "CC-BY-4.0"),
+        "license": metadata.get("license", {}).get("id", "CC-BY-4.0"),
         "archive_members": archive_members,
         "extracted_files": extracted_files,
-        "measurements": "server inlet/outlet, cooling supply/return temperatures and IT/data-centre power; no individual fan RPM",
+        "checksum_algorithm": checksum_algorithm,
+        "expected_checksum": expected_checksum,
+        "checksum_verified": True,
+        "metadata_source": metadata_source,
+        "metadata_error": metadata_error,
+        "downloaded_from": downloaded_from,
+        "cache_reused": bool(cache_valid and not refresh),
+        "measurements": (
+            "server inlet/outlet, cooling supply/return temperatures and "
+            "IT/data-centre power; no individual fan RPM"
+        ),
     }
-
 
 def _normalise_aau_column_name(value: Any) -> str:
     import unicodedata
