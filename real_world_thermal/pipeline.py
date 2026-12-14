@@ -165,7 +165,7 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
     if len({entry.get("name") for entry in entries}) != len(entries):
         raise RuntimeError("Pinned BMC Git-tree file manifest contains duplicate names.")
     if any(
-        not re.fullmatch(r"\\d{12}\\.csv", str(entry.get("name", "")))
+        not re.fullmatch(r"\d{12}\.csv", str(entry.get("name", "")))
         or not isinstance(entry.get("size_bytes"), int)
         or entry["size_bytes"] <= 0
         or not re.fullmatch(r"[0-9a-f]{40}", str(entry.get("git_blob_sha", "")))
