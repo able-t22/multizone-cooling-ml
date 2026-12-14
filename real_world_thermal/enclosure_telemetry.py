@@ -94,7 +94,6 @@ def prepare_enclosure_telemetry(
     source_csv: Path,
     *,
     output_dir: Path = DEFAULT_OUTPUT,
-    require_three_zones: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Validate and prepare one or more independent enclosure runs from CSV."""
     source_csv = Path(source_csv)
@@ -106,13 +105,11 @@ def prepare_enclosure_telemetry(
         raise ValueError("Input CSV has duplicate column names after normalization")
     required = [TIMESTAMP] + REQUIRED_NUMERIC_COLUMNS
     missing = [column for column in required if column not in raw.columns]
-    if require_three_zones and missing:
+    if missing:
         raise ValueError(
             "Input does not match the canonical 3-zone/3-fan schema. "
             f"Missing columns: {missing}"
         )
-    if missing:
-        raise ValueError(f"Missing required columns: {missing}")
 
     raw_rows = len(raw)
     raw[RUN_ID] = (
