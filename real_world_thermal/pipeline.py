@@ -400,7 +400,7 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
 
 def _normalise_aau_column_name(value: Any) -> str:
     import unicodedata
-    text = unicodedata.normalize("NFKC", str(value)).replace("\\u00a0", " ").replace("\ufeff", "")
+    text = unicodedata.normalize("NFKC", str(value)).replace(chr(160), " ").replace(chr(65279), "")
     return " ".join(text.strip().split())
 
 
