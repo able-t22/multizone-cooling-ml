@@ -312,6 +312,26 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     for zone in BMC_ZONES:
         frame[f"target_delta_{zone}"] = frame[zone].shift(-1) - frame[zone]
 
+    # Build a separate ~60-second target: choose the first recorded sample at
+    # or after t+60s, accepting actual horizons from 60 through 90 seconds.
+    timestamp_ns = frame["timestamp"].astype("int64").to_numpy()
+    future_index = np.searchsorted(timestamp_ns, timestamp_ns + int(60 * 1e9), side="left")
+    positions = np.arange(len(frame))
+    future_exists = future_index < len(frame)
+    actual_horizon = np.full(len(frame), np.nan, dtype=float)
+    valid_positions = positions[future_exists]
+    actual_horizon[valid_positions] = (
+        timestamp_ns[future_index[valid_positions]] - timestamp_ns[valid_positions]
+    ) / 1e9
+    horizon_valid = future_exists & (actual_horizon >= 60.0) & (actual_horizon <= 90.0)
+    frame["target_60s_actual_interval_seconds"] = actual_horizon
+    for zone in BMC_ZONES:
+        future_delta = np.full(len(frame), np.nan, dtype=float)
+        valid_pos = positions[horizon_valid]
+        zone_values = frame[zone].to_numpy(dtype=float)
+        future_delta[valid_pos] = zone_values[future_index[valid_pos]] - zone_values[valid_pos]
+        frame[f"target_delta_60s_{zone}"] = future_delta
+
     target_columns = [f"target_delta_{zone}" for zone in BMC_ZONES]
     frame = frame.dropna(subset=target_columns + [f"{fan}_lag1" for fan in BMC_FANS])
     # Keep transitions comparable: long telemetry gaps are not the same
@@ -320,9 +340,10 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     keep = list(dict.fromkeys(
         ["timestamp", "run_id", "source_file", "fan_mode", "governor",
          "workload_label", "workload_vm_count", "temperature_export_divisor",
-         "unit_normalization_json", "target_interval_seconds"] +
+         "unit_normalization_json", "target_interval_seconds",
+         "target_60s_actual_interval_seconds"] +
         [c for c in BMC_NUMERIC_CANDIDATES if c in frame.columns] +
-        target_columns
+        target_columns + [f"target_delta_60s_{zone}" for zone in BMC_ZONES]
     ))
     result = frame[keep].reset_index(drop=True)
     if not result.columns.is_unique:
@@ -403,7 +424,9 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
         "rows_per_run_max": int(run_summary.max()),
         "zones": BMC_ZONES,
         "fan_sensors": BMC_FANS,
-        "target_definition": "next observed BMC sample temperature minus current BMC sample temperature; units °C per recorded transition",
+        "target_definition": "next observed BMC sample temperature minus current BMC sample temperature; °C per recorded transition",
+        "additional_horizon_target": "first observed temperature at or after 60 seconds from current sample, accepted only for actual horizons between 60 and 90 seconds; °C",
+        "rows_with_valid_60s_horizon": int(dataset.dropna(subset=[f"target_delta_60s_{zone}" for zone in BMC_ZONES]).shape[0]),
         "zone_interpretation": "CPU/chipset component sensors within one measured server, not three independent enclosure zones",
         "preparation_audit": str(processed_dir / "bmc_preparation_audit.json"),
     }
@@ -1084,6 +1107,42 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
             (OUT / "bmc" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
             write_markdown_report(metrics, OUT / "bmc" / "report.md")
             overall["datasets"]["bmc"] = metrics
+
+            # Train a separate model for a roughly 60-second cooling horizon.
+            horizon_targets = [f"target_delta_60s_{zone}" for zone in BMC_ZONES]
+            horizon_frame = frame.dropna(
+                subset=horizon_targets + ["target_60s_actual_interval_seconds"]
+            ).copy()
+            print(
+                f"      Training ~60-second benchmark on {len(horizon_frame):,} transitions "
+                f"from {horizon_frame['run_id'].nunique()} runs."
+            )
+            horizon_metrics = run_grouped_benchmark(
+                horizon_frame,
+                target_cols=horizon_targets,
+                numeric_candidates=list(BMC_NUMERIC_CANDIDATES),
+                categorical_candidates=BMC_CATEGORICAL,
+                dataset_name="BMC measured server telemetry (~60-second horizon)",
+                output_dir=OUT / "bmc_60s",
+                include_rls=True,
+                seed=seed,
+            )
+            horizon_metrics["status"] = "trained_and_evaluated"
+            horizon_metrics["preparation"] = {
+                "target_horizon_requested_seconds": 60.0,
+                "actual_horizon_min_seconds": float(horizon_frame["target_60s_actual_interval_seconds"].min()),
+                "actual_horizon_median_seconds": float(horizon_frame["target_60s_actual_interval_seconds"].median()),
+                "actual_horizon_max_seconds": float(horizon_frame["target_60s_actual_interval_seconds"].max()),
+                "rows": int(len(horizon_frame)),
+                "independent_runs": int(horizon_frame["run_id"].nunique()),
+                "unit_normalization": preparation.get("unit_normalization_method"),
+            }
+            horizon_metrics["provenance"] = provenance
+            (OUT / "bmc_60s" / "metrics.json").write_text(
+                json.dumps(horizon_metrics, indent=2, default=str), encoding="utf-8"
+            )
+            write_markdown_report(horizon_metrics, OUT / "bmc_60s" / "report.md")
+            overall["datasets"]["bmc_60s"] = horizon_metrics
         except Exception as exc:
             overall["datasets"]["bmc"] = {
                 "status": "training_or_evaluation_failed",
