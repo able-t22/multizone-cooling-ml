@@ -63,6 +63,8 @@ Outputs are saved under `real_world_thermal/outputs/feature_ablation/`:
 
 This fixed-estimator study isolates feature sensitivity; it is not the grouped-CV champion model-selection result. It reports zero-change persistence on every split so a lower MAE than another ML model is not mistaken for a useful predictor.
 
+The primary grouped-CV model-selection candidate set also includes `zero_change_persistence`. The selected pipeline can therefore be the zero-delta baseline when it outperforms every learned estimator on training-only grouped cross-validation. The baseline is not just reported after the model has already been selected.
+
 ## Multi-horizon forecast sensitivity
 
 After the main pipeline and processed BMC CSV are available, run:
@@ -83,7 +85,7 @@ This is a sensitivity benchmark, not model selection, an autonomous control fore
 - Filters one-step BMC transitions to at most 60 seconds so unusually long telemetry gaps do not get treated as ordinary next-sample transitions.
 - Keeps complete source files/runs disjoint between training and held-out testing.
 - Uses GroupKFold only inside the training runs for model selection.
-- Compares Ridge regularisation strengths, ExtraTrees, Random Forest and Histogram Gradient Boosting.
+- Compares zero-change persistence, Ridge regularisation strengths, ExtraTrees, Random Forest and Histogram Gradient Boosting inside grouped cross-validation on training runs only.
 - Benchmarks the repository's multi-output RLS implementation on BMC telemetry, including frozen and prequential (predict-before-update) results.
 - Reports MAE, RMSE, R-squared and explicitly labelled tolerance rates (not classification accuracy).
 - Compares against a zero-delta persistence baseline.
@@ -101,7 +103,7 @@ This is a sensitivity benchmark, not model selection, an autonomous control fore
 
 ## Reproducibility and citations
 
-The BMC source commit is pinned in the Python module. The AAU record is identified by its Zenodo record/DOI; the output provenance records retrieved record metadata. Retain the report and provenance with any graphs used in an academic submission.
+The BMC source commit is pinned in the Python module. The AAU record is identified by its Zenodo record/DOI; the output provenance records retrieved record metadata. Retain the report and provenance with any graphs used in an academic submission. The hardware-dependent commissioning, thermal-coupling, probing and N−1 test sequence is specified in [the physical validation protocol](../docs/physical_validation_protocol.md).
 
 Suggested citations:
 
