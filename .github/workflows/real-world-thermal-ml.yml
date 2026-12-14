@@ -10,6 +10,7 @@ on:
       - "requirements-real-world.txt"
       - ".github/workflows/real-world-thermal-ml.yml"
       - "tests/test_real_world_thermal_pipeline.py"
+      - "tests/test_enclosure_readiness.py"
 
 permissions:
   contents: read
@@ -36,7 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-real-world.txt pytest
       - name: Run pipeline unit tests
-        run: python -m pytest tests/test_real_world_thermal_pipeline.py -q
+        run: python -m pytest tests/test_real_world_thermal_pipeline.py tests/test_enclosure_readiness.py -q
       - name: Run real-measurement pipeline
         run: python -m real_world_thermal.pipeline --all
       - name: Run multi-seed feature ablation and operating-condition holdouts
