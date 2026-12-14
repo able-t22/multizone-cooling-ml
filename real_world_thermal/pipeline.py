@@ -963,6 +963,7 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
                 include_rls=True,
                 seed=seed,
             )
+            metrics["status"] = "trained_and_evaluated"
             metrics["preparation"] = preparation
             metrics["provenance"] = provenance
             (OUT / "bmc" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
@@ -981,6 +982,7 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
 
     if include_aau:
         print("[4/4] Downloading and evaluating the separate AAU measured field dataset...")
+        provenance: dict[str, Any] = {}
         try:
             raw_dir, provenance = download_aau_dataset(refresh=refresh)
             frame, preparation = prepare_aau_dataset(raw_dir, PROCESSED)
@@ -994,6 +996,7 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
                 include_rls=False,
                 seed=seed,
             )
+            metrics["status"] = "trained_and_evaluated"
             metrics["preparation"] = preparation
             metrics["provenance"] = provenance
             (OUT / "aau" / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
@@ -1002,8 +1005,9 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
         except Exception as exc:
             overall["datasets"]["aau"] = {
                 "status": "download_or_processing_failed",
-                "error": str(exc),
-                "note": "The BMC real-data benchmark can still complete independently.",
+                "error": f"{type(exc).__name__}: {exc}",
+                "provenance": provenance,
+                "note": "The BMC measured-server benchmark is independent; inspect aau_preparation_audit.json for the field-data parsing reason.",
             }
 
     summary_path = OUT / "real_world_pipeline_summary.json"
