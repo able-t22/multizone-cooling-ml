@@ -1,0 +1,639 @@
+{
+  "schema_version": 1,
+  "source_repository": "https://github.com/arealuser/bmcdata",
+  "source_commit": "24904fa9a9bac49a3f6f3198bb04e1be5e2707ea",
+  "directory": "data/",
+  "manifest_source": "Pinned GitHub tree listing for data/ at source_commit",
+  "readme_inventory_count": 124,
+  "readme_entries_not_in_tree": [
+    "202410241952.csv",
+    "202411010058.csv"
+  ],
+  "tree_entries_missing_readme_metadata": [
+    "202410282006.csv",
+    "202410282212.csv"
+  ],
+  "file_count": 124,
+  "files": [
+    {
+      "name": "202304252143.csv",
+      "git_blob_sha": "da9327dc1a12fccfb541d29c2e971617179b9e8e",
+      "size_bytes": 113388
+    },
+    {
+      "name": "202304252201.csv",
+      "git_blob_sha": "9df139158016b061b1a554d2749ef411d0822a57",
+      "size_bytes": 78742
+    },
+    {
+      "name": "202304252221.csv",
+      "git_blob_sha": "96288561e4bfd905c8fa014d123799e14ee55d0a",
+      "size_bytes": 81747
+    },
+    {
+      "name": "202304261725.csv",
+      "git_blob_sha": "d868437bb80400f8dd3712f8b64f11757fd348bf",
+      "size_bytes": 98134
+    },
+    {
+      "name": "202304281022.csv",
+      "git_blob_sha": "7d61a7ae3f0b784026f61f75e0afb71f3112eb7f",
+      "size_bytes": 107866
+    },
+    {
+      "name": "202304281100.csv",
+      "git_blob_sha": "68ccd7832e52dafe4926d941a04621f06e1e0798",
+      "size_bytes": 243420
+    },
+    {
+      "name": "202304281222.csv",
+      "git_blob_sha": "a5cda675e1d660764ad2aa8607022b1405244274",
+      "size_bytes": 549190
+    },
+    {
+      "name": "202304281641.csv",
+      "git_blob_sha": "7b539a536473197072d2c23ae98b29878948960a",
+      "size_bytes": 78746
+    },
+    {
+      "name": "202304281701.csv",
+      "git_blob_sha": "87baa97485bebf925998c0becaa59dc46102c348",
+      "size_bytes": 115293
+    },
+    {
+      "name": "202304281732.csv",
+      "git_blob_sha": "feef8d43f03237ae000ed962c3475106a9103477",
+      "size_bytes": 198032
+    },
+    {
+      "name": "202304281925.csv",
+      "git_blob_sha": "f98b8766531dd4548b1c50448d85dd36964d540c",
+      "size_bytes": 101775
+    },
+    {
+      "name": "202304281945.csv",
+      "git_blob_sha": "63017c5761fa5177fd6fb6c8cb43b62ea8946b40",
+      "size_bytes": 89765
+    },
+    {
+      "name": "202304282010.csv",
+      "git_blob_sha": "7b0dfd5006fcfc7ac5ca2882794a6c7c800a7e8e",
+      "size_bytes": 70471
+    },
+    {
+      "name": "202304282021.csv",
+      "git_blob_sha": "2f0724c5f0295b4e5d9da4e7ef16ff21bda030d2",
+      "size_bytes": 54039
+    },
+    {
+      "name": "202304282031.csv",
+      "git_blob_sha": "6933457cbc6ecf994aec6b14a0feae2884aa9794",
+      "size_bytes": 49178
+    },
+    {
+      "name": "202304282047.csv",
+      "git_blob_sha": "124290c167ba6be00dfa22a72cb0289783eb12a8",
+      "size_bytes": 70906
+    },
+    {
+      "name": "202304282100.csv",
+      "git_blob_sha": "e9531f154edfd3ee9a298106baa0898f608653be",
+      "size_bytes": 47713
+    },
+    {
+      "name": "202304282115.csv",
+      "git_blob_sha": "c54d64030a2149f3d2986b5779f3255ab4338581",
+      "size_bytes": 71268
+    },
+    {
+      "name": "202304282127.csv",
+      "git_blob_sha": "fff2a4b3c606dd9ea4ead3f0da56b8a03a6264ff",
+      "size_bytes": 53141
+    },
+    {
+      "name": "202304282137.csv",
+      "git_blob_sha": "dc72a1b96ff920b18ab8c8b7bf7ad97ebe5b3aad",
+      "size_bytes": 47000
+    },
+    {
+      "name": "202304282150.csv",
+      "git_blob_sha": "ee582b736a3fa6dbbb87d2faf1fd782399a5c1d2",
+      "size_bytes": 58097
+    },
+    {
+      "name": "202304282208.csv",
+      "git_blob_sha": "f847d107ab98c12a9a348cf470a77e9ebace1da5",
+      "size_bytes": 70040
+    },
+    {
+      "name": "202304282221.csv",
+      "git_blob_sha": "9aac3286b5a904f2ac2646f65e3e6f9858ed775a",
+      "size_bytes": 69329
+    },
+    {
+      "name": "202304282238.csv",
+      "git_blob_sha": "72fc5b5115af5923933587336a526e475c2a1f48",
+      "size_bytes": 69377
+    },
+    {
+      "name": "202304282254.csv",
+      "git_blob_sha": "9ac21559387659407e8b5381be1ce880ab15c37a",
+      "size_bytes": 62097
+    },
+    {
+      "name": "202306172153.csv",
+      "git_blob_sha": "6e22a4e751cd8b0b176c28f3a71ccaba99477d6e",
+      "size_bytes": 46135
+    },
+    {
+      "name": "202306181509.csv",
+      "git_blob_sha": "d3018b5f00109bca0b2b4f49211f5e36543bd609",
+      "size_bytes": 35856
+    },
+    {
+      "name": "202306181534.csv",
+      "git_blob_sha": "6c88d559554d2b6dad0b3fe9b323d1980971ff47",
+      "size_bytes": 39918
+    },
+    {
+      "name": "202306181554.csv",
+      "git_blob_sha": "ba978096ecb7b961b4bb83d3f60f06d991ab8a5e",
+      "size_bytes": 80408
+    },
+    {
+      "name": "202306181617.csv",
+      "git_blob_sha": "abfa13723123b9b590e4c1d883b305624fea8d21",
+      "size_bytes": 128846
+    },
+    {
+      "name": "202306181653.csv",
+      "git_blob_sha": "807afb00a4f8a0cf1d64e000042c7e9744151070",
+      "size_bytes": 223308
+    },
+    {
+      "name": "202306181746.csv",
+      "git_blob_sha": "19f5475efba1f46a09fae0e5dc5d22a7f3a932d8",
+      "size_bytes": 358017
+    },
+    {
+      "name": "202306191023.csv",
+      "git_blob_sha": "2f172b020e437405ff68ff2808bcd5ee18198c62",
+      "size_bytes": 313793
+    },
+    {
+      "name": "202306191544.csv",
+      "git_blob_sha": "de0e3ceffb133e34397cfb73f0c75acee9a61fd1",
+      "size_bytes": 137084
+    },
+    {
+      "name": "202306191555.csv",
+      "git_blob_sha": "ece7c0c368a6a70ad749c13fc3c471088abd35d1",
+      "size_bytes": 28541
+    },
+    {
+      "name": "202306191641.csv",
+      "git_blob_sha": "641a266a00d8f68416e7c799128716b86e18791f",
+      "size_bytes": 143989
+    },
+    {
+      "name": "202306191745.csv",
+      "git_blob_sha": "8f498ee65888fc1d2d0254880d7b7c667efa68da",
+      "size_bytes": 345591
+    },
+    {
+      "name": "202307052240.csv",
+      "git_blob_sha": "f75a9db89517dd181ba39298173dc84fc9947a38",
+      "size_bytes": 48056
+    },
+    {
+      "name": "202307052253.csv",
+      "git_blob_sha": "0494d1532954dd5f2aca7500f0c4694d4cfdd519",
+      "size_bytes": 53174
+    },
+    {
+      "name": "202307052309.csv",
+      "git_blob_sha": "654ef4ef91aabc3b4facd3879bf64ae97d39db9b",
+      "size_bytes": 67480
+    },
+    {
+      "name": "202307060022.csv",
+      "git_blob_sha": "dbebaa7925b118d47f071a7d4d69754dbc6ce711",
+      "size_bytes": 63334
+    },
+    {
+      "name": "202307070110.csv",
+      "git_blob_sha": "507a00a01f2b5da7bcad7bc17112364f0025c668",
+      "size_bytes": 30569
+    },
+    {
+      "name": "202307072156.csv",
+      "git_blob_sha": "33ae259349e9cd1e95344e31f91a87d1d3736e71",
+      "size_bytes": 80859
+    },
+    {
+      "name": "202307081826.csv",
+      "git_blob_sha": "2fb54801db76a66de3f51a345b9cd42f7d58dd44",
+      "size_bytes": 112027
+    },
+    {
+      "name": "202307191620.csv",
+      "git_blob_sha": "c19983664c54d3031cd671b211488d209fbccaa6",
+      "size_bytes": 168502
+    },
+    {
+      "name": "202307191736.csv",
+      "git_blob_sha": "133a7aaa98664e879b1f86a59f2d00fab0c00147",
+      "size_bytes": 208067
+    },
+    {
+      "name": "202307191816.csv",
+      "git_blob_sha": "6f507bec9a06321d8754246e4008e592ae4cc419",
+      "size_bytes": 225617
+    },
+    {
+      "name": "202307201456.csv",
+      "git_blob_sha": "9de25a440d914771c4f053687006f3441641b503",
+      "size_bytes": 68448
+    },
+    {
+      "name": "202307201552.csv",
+      "git_blob_sha": "8e3b622f309e9ba67ca5ae96dd0d4727f2b13df5",
+      "size_bytes": 50975
+    },
+    {
+      "name": "202307201616.csv",
+      "git_blob_sha": "72ba0b39350637231075fe3a09638476ebb86a09",
+      "size_bytes": 61996
+    },
+    {
+      "name": "202307201629.csv",
+      "git_blob_sha": "4802bc604e3484678b8280f7c81d8726963710aa",
+      "size_bytes": 45540
+    },
+    {
+      "name": "202307201723.csv",
+      "git_blob_sha": "067bcdb271b930b902d3b2d8a79474c2d42cc73e",
+      "size_bytes": 222274
+    },
+    {
+      "name": "202307211105.csv",
+      "git_blob_sha": "48874828678fe23ba7da7a73d6e1b5d9f40f7e02",
+      "size_bytes": 161908
+    },
+    {
+      "name": "202307211526.csv",
+      "git_blob_sha": "407428906663a2dc288c3959cca2d9a2ac718125",
+      "size_bytes": 49253
+    },
+    {
+      "name": "202307211550.csv",
+      "git_blob_sha": "87d73cf1b2066274548572cc2ea64955d66c13b6",
+      "size_bytes": 33792
+    },
+    {
+      "name": "202307211606.csv",
+      "git_blob_sha": "4cf51f94735cb7a8cc00114d8ab870b56e843743",
+      "size_bytes": 66253
+    },
+    {
+      "name": "202307211757.csv",
+      "git_blob_sha": "74f9beb87e522bd34f9697be8f74daa48dd4dbd8",
+      "size_bytes": 199731
+    },
+    {
+      "name": "202307231405.csv",
+      "git_blob_sha": "c118f9ffba6fbd7e32bcc43063ce345f57d9c22d",
+      "size_bytes": 130073
+    },
+    {
+      "name": "202307231421.csv",
+      "git_blob_sha": "1129629f94775a67feff18304edba51fb619bc1e",
+      "size_bytes": 78544
+    },
+    {
+      "name": "202307231452.csv",
+      "git_blob_sha": "e1408dc5aaea90e3a1ce0183d6c0123fe714bdfe",
+      "size_bytes": 120923
+    },
+    {
+      "name": "202307231511.csv",
+      "git_blob_sha": "33ee102079d730151ae21fe4d76806c2daa99bb4",
+      "size_bytes": 56111
+    },
+    {
+      "name": "202307231535.csv",
+      "git_blob_sha": "31711fa6270dfe44b7def2c1c5a15d45d4b20d65",
+      "size_bytes": 113722
+    },
+    {
+      "name": "202307231604.csv",
+      "git_blob_sha": "e0c8cab8739a82d0a7693eb3bc5726afc10ffbe5",
+      "size_bytes": 130041
+    },
+    {
+      "name": "202307301643.csv",
+      "git_blob_sha": "4fc52fadc7405d70ad8a098b1bfd3499fd5cfca9",
+      "size_bytes": 33093
+    },
+    {
+      "name": "202307301707.csv",
+      "git_blob_sha": "fdcd295ab08325fd0f1ebd2552a545182699598f",
+      "size_bytes": 109662
+    },
+    {
+      "name": "202307301734.csv",
+      "git_blob_sha": "6cdfd764b9ffcba27c62dd65f472689354052de3",
+      "size_bytes": 129446
+    },
+    {
+      "name": "202307301819.csv",
+      "git_blob_sha": "6b37d15eab4a6c84df295dd419a745d8008bb9f8",
+      "size_bytes": 243301
+    },
+    {
+      "name": "202307301853.csv",
+      "git_blob_sha": "7caf42ab37fa08d824cc588823abedfbac4389ce",
+      "size_bytes": 171041
+    },
+    {
+      "name": "202307301932.csv",
+      "git_blob_sha": "002c884b80d73baca28901c151c6354d2844c2e6",
+      "size_bytes": 166276
+    },
+    {
+      "name": "202307301947.csv",
+      "git_blob_sha": "d8c65a00679bb3aa82486fb79ce4114ccaf8f09f",
+      "size_bytes": 84371
+    },
+    {
+      "name": "202307302018.csv",
+      "git_blob_sha": "747bfddc7a1f54179c8d67c82891caaea77f4470",
+      "size_bytes": 176239
+    },
+    {
+      "name": "202307302044.csv",
+      "git_blob_sha": "a8fd966dbc9458dc3f0ce986619c5ce018b82e3e",
+      "size_bytes": 85685
+    },
+    {
+      "name": "202307311829.csv",
+      "git_blob_sha": "b0f3e6397c098881b206f3c5d03d94a9ac8aec72",
+      "size_bytes": 605013
+    },
+    {
+      "name": "202307311855.csv",
+      "git_blob_sha": "7608b6ab83b196c69c0faaf24ade795f24dbe691",
+      "size_bytes": 72557
+    },
+    {
+      "name": "202307311923.csv",
+      "git_blob_sha": "60a34de47a512a7176d4942dfa76879fe87f5cae",
+      "size_bytes": 131845
+    },
+    {
+      "name": "202308011635.csv",
+      "git_blob_sha": "0d2530855bd4fa8040969ec23b22f993850b2415",
+      "size_bytes": 446040
+    },
+    {
+      "name": "202308011759.csv",
+      "git_blob_sha": "571e607e25fec4ee29ea3ef88b7dfbaab9e73335",
+      "size_bytes": 380376
+    },
+    {
+      "name": "202308022059.csv",
+      "git_blob_sha": "99189055cf82e8dc9d42d6ad2c8af5b61dcc5d58",
+      "size_bytes": 159314
+    },
+    {
+      "name": "202308022117.csv",
+      "git_blob_sha": "f74bcf9c6a8c6b4ab684de4b6560f02e211a52ec",
+      "size_bytes": 99687
+    },
+    {
+      "name": "202308022155.csv",
+      "git_blob_sha": "ea43288380e9eb779037e8eb7f53b36a32d3b034",
+      "size_bytes": 88342
+    },
+    {
+      "name": "202308022222.csv",
+      "git_blob_sha": "c3f8ec9c4b9e6d763ebf9cce13ff5484efaceeba",
+      "size_bytes": 146614
+    },
+    {
+      "name": "202308022245.csv",
+      "git_blob_sha": "9336a343affca484f34ad394923d0a0744b398f9",
+      "size_bytes": 92856
+    },
+    {
+      "name": "202308051600.csv",
+      "git_blob_sha": "67d5d74bebda93c9c09dba43624b5ee45124a43c",
+      "size_bytes": 133255
+    },
+    {
+      "name": "202308051718.csv",
+      "git_blob_sha": "c1f112a80ee46cd510ddd54cb507a760c13c9b60",
+      "size_bytes": 379408
+    },
+    {
+      "name": "202308051737.csv",
+      "git_blob_sha": "54db1b9ae75e9f9de26f8df13dc23a26e50448b4",
+      "size_bytes": 89953
+    },
+    {
+      "name": "202308051757.csv",
+      "git_blob_sha": "2cf3304fb3b3dac387daa776bf526b43aabd2ed5",
+      "size_bytes": 104544
+    },
+    {
+      "name": "202308051827.csv",
+      "git_blob_sha": "32c7fd3cb83ef80d288e0e09ffe1a97156680b1c",
+      "size_bytes": 147026
+    },
+    {
+      "name": "202308052003.csv",
+      "git_blob_sha": "f8839898b4a3efebec4ebfac4549ab881b0a5ab5",
+      "size_bytes": 422836
+    },
+    {
+      "name": "202309212229.csv",
+      "git_blob_sha": "d065d9d82922f407df57bbc8e88d8dee92a1c444",
+      "size_bytes": 169791
+    },
+    {
+      "name": "202309221110.csv",
+      "git_blob_sha": "53039a8a8962955c614bc49ad95dc7b38ff691a5",
+      "size_bytes": 442819
+    },
+    {
+      "name": "202309222035.csv",
+      "git_blob_sha": "9753360af2749092f2e4119bc43164fd36844c6c",
+      "size_bytes": 199647
+    },
+    {
+      "name": "202310252044.csv",
+      "git_blob_sha": "8ec7a049f586fb497f7c6fb952b4cd3c291d3eca",
+      "size_bytes": 118861
+    },
+    {
+      "name": "202310252102.csv",
+      "git_blob_sha": "6beaf8d3c8766dc8fee1dd1231f07fdcf09a8d6e",
+      "size_bytes": 95087
+    },
+    {
+      "name": "202310252230.csv",
+      "git_blob_sha": "b2659d8f2b568984a4db58102ae2a973b2a6c9e4",
+      "size_bytes": 453262
+    },
+    {
+      "name": "202401042141.csv",
+      "git_blob_sha": "87ca4edc74f0812b1cdd2a48b06ea2e76d9686af",
+      "size_bytes": 244061
+    },
+    {
+      "name": "202401042237.csv",
+      "git_blob_sha": "cc6869b85863c18d88a2badafd26df595d7b9055",
+      "size_bytes": 191446
+    },
+    {
+      "name": "202401042338.csv",
+      "git_blob_sha": "a1aaff47302d2f48ac9bdb21209ab07ca5782a0c",
+      "size_bytes": 74344
+    },
+    {
+      "name": "202401050043.csv",
+      "git_blob_sha": "dd41db84c18dff5d9483609a0dd91d273652f5a3",
+      "size_bytes": 156645
+    },
+    {
+      "name": "202405241724.csv",
+      "git_blob_sha": "a818c2b9163193ba988dcaf61da970c36744d3c5",
+      "size_bytes": 539227
+    },
+    {
+      "name": "202405241940.csv",
+      "git_blob_sha": "ddbbddf056de2c16bdbcebe14e135d1b2ecf4c5d",
+      "size_bytes": 489604
+    },
+    {
+      "name": "202405242053.csv",
+      "git_blob_sha": "811fbf38faec38837248b18610316672ed1dea78",
+      "size_bytes": 416587
+    },
+    {
+      "name": "202405242207.csv",
+      "git_blob_sha": "0f17c05cc320fc73d63e30d0c04ca0a1d5b4f02f",
+      "size_bytes": 437462
+    },
+    {
+      "name": "202405242318.csv",
+      "git_blob_sha": "37e0e3fee30db666e0809f717217f43e18a174ec",
+      "size_bytes": 432085
+    },
+    {
+      "name": "202406132127.csv",
+      "git_blob_sha": "4cd179e88727a9498779c84209382aa2efaf97a1",
+      "size_bytes": 472914
+    },
+    {
+      "name": "202410222030.csv",
+      "git_blob_sha": "7fe491bc74b78ef9fa02c6037f923eab54ce78f8",
+      "size_bytes": 1398301
+    },
+    {
+      "name": "202410230835.csv",
+      "git_blob_sha": "c07db1a80608ff7a8e4cdfda69aca94698ba8fa1",
+      "size_bytes": 3190875
+    },
+    {
+      "name": "202410232015.csv",
+      "git_blob_sha": "7c9b0c2a8fc403f1de819b10c512e1e53087e91f",
+      "size_bytes": 1408603
+    },
+    {
+      "name": "202410240010.csv",
+      "git_blob_sha": "d1e0bdcd8c1e47772254c5f11b7dd3ab6b23e877",
+      "size_bytes": 1351615
+    },
+    {
+      "name": "202410282006.csv",
+      "git_blob_sha": "5768531629146d5fa7d05e1099351a9d702101c7",
+      "size_bytes": 739465
+    },
+    {
+      "name": "202410282212.csv",
+      "git_blob_sha": "9ddd216ab801de8aa949909fa6cd893d980ed242",
+      "size_bytes": 858046
+    },
+    {
+      "name": "202411012156.csv",
+      "git_blob_sha": "41b4a0b32382ce0edb0751c1060a3c09475d1465",
+      "size_bytes": 1460852
+    },
+    {
+      "name": "202411022113.csv",
+      "git_blob_sha": "a1de5cd731991720cffe084bd75b930134a7b71b",
+      "size_bytes": 500455
+    },
+    {
+      "name": "202411022233.csv",
+      "git_blob_sha": "bfccd886c81598a2f0618340d7f77c7a708d665a",
+      "size_bytes": 502640
+    },
+    {
+      "name": "202506031650.csv",
+      "git_blob_sha": "d66a24493c5b241fce9be27b1d6c7c0b41c87c43",
+      "size_bytes": 273439
+    },
+    {
+      "name": "202506031715.csv",
+      "git_blob_sha": "38ef2e9a7a35982c0ec7768ce54a998a034315ad",
+      "size_bytes": 253553
+    },
+    {
+      "name": "202506031736.csv",
+      "git_blob_sha": "45474cf11c218cc738dd139a5a8c51c6001939ca",
+      "size_bytes": 198204
+    },
+    {
+      "name": "202506041628.csv",
+      "git_blob_sha": "8c25fd9d87873f889f670cafa097a5ab5a8b97db",
+      "size_bytes": 4363420
+    },
+    {
+      "name": "202506050014.csv",
+      "git_blob_sha": "71ef7495a43f2cdc1c453b2c55294360de153c24",
+      "size_bytes": 3238479
+    },
+    {
+      "name": "202512112333.csv",
+      "git_blob_sha": "67c93ae8392aaf07dcabcc356f3d05ff0409e350",
+      "size_bytes": 62529
+    },
+    {
+      "name": "202512120002.csv",
+      "git_blob_sha": "093e63e0c4f74caf46a8d37fb41884575d13dbc1",
+      "size_bytes": 83151
+    },
+    {
+      "name": "202512120114.csv",
+      "git_blob_sha": "d3f90b31a1e075b54cba2d029ba92a0af4821af1",
+      "size_bytes": 364996
+    },
+    {
+      "name": "202512132208.csv",
+      "git_blob_sha": "0ef9d7c2bd7fd0cb60eea94d03d66d19c6b05d68",
+      "size_bytes": 52191
+    },
+    {
+      "name": "202512132226.csv",
+      "git_blob_sha": "dfe693417854a3d784b4959875effcf862856e85",
+      "size_bytes": 126877
+    },
+    {
+      "name": "202512132302.csv",
+      "git_blob_sha": "02fe86b870cb8e31ee7f4cf930229dda29e80838",
+      "size_bytes": 137836
+    }
+  ]
+}
