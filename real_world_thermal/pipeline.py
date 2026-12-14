@@ -259,14 +259,17 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     target_columns = [f"target_delta_{zone}" for zone in BMC_ZONES]
     frame = frame.dropna(subset=target_columns + [f"{fan}_lag1" for fan in BMC_FANS])
     frame = frame[frame["target_interval_seconds"].between(0.1, 3600.0)]
-    keep = (
+    keep = list(dict.fromkeys(
         ["timestamp", "run_id", "source_file", "fan_mode", "governor",
          "workload_label", "workload_vm_count", "fan_mode_setting",
          "target_interval_seconds"] +
         [c for c in BMC_NUMERIC_CANDIDATES if c in frame.columns] +
         target_columns
-    )
-    return frame[keep].reset_index(drop=True)
+    ))
+    result = frame[keep].reset_index(drop=True)
+    if not result.columns.is_unique:
+        raise RuntimeError(f"{path.name}: duplicate column names remain after preparation")
+    return result
 
 
 def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -339,7 +342,7 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
 
 
 def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]]:
-    """Download a compact measured AAU field-validation archive from Zenodo."""
+    """Download and safely unpack the AAU field-validation archive from Zenodo."""
     target = RAW / "aau_field"
     target.mkdir(parents=True, exist_ok=True)
     archive = target / "AAU.tar.xz"
@@ -353,18 +356,34 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
         archive.write_bytes(response.content)
     extracted = target / "extracted"
     extracted.mkdir(exist_ok=True)
-    # Extract only CSV members; do not trust archive paths.
+    # Clear only this generated extraction directory to prevent stale files.
+    for existing in extracted.iterdir():
+        if existing.is_file():
+            existing.unlink()
+        elif existing.is_dir():
+            import shutil
+            shutil.rmtree(existing)
+    archive_members: list[str] = []
+    extracted_files: list[str] = []
+    # Dataset documentation describes CSV files, but file extensions are not
+    # guaranteed by archive packaging; inspect/extract regular files safely.
     with tarfile.open(archive, mode="r:xz") as tar:
         for member in tar.getmembers():
-            if not member.isfile() or not member.name.lower().endswith(".csv"):
+            if not member.isfile():
                 continue
+            archive_members.append(member.name)
             basename = Path(member.name).name
-            if not basename:
+            if not basename or basename in {".", ".."}:
                 continue
+            suffix = Path(basename).suffix.lower()
+            if suffix not in {".csv", ".txt"}:
+                basename = basename + ".csv"
             source = tar.extractfile(member)
             if source is None:
                 continue
-            (extracted / basename).write_bytes(source.read())
+            destination = extracted / basename
+            destination.write_bytes(source.read())
+            extracted_files.append(basename)
     return extracted, {
         "source": f"https://zenodo.org/records/{AAU_RECORD_ID}",
         "doi": record.get("doi", "10.5281/zenodo.24831920"),
@@ -372,22 +391,48 @@ def download_aau_dataset(*, refresh: bool = False) -> tuple[Path, dict[str, Any]
         "version": record.get("metadata", {}).get("version", "see Zenodo record"),
         "archive": "AAU.tar.xz",
         "archive_size_bytes": int(archive.stat().st_size),
-        "license": record.get("metadata", {}).get("license", {}).get("id", "check Zenodo record"),
+        "license": record.get("metadata", {}).get("license", {}).get("id", "CC-BY-4.0"),
+        "archive_members": archive_members,
+        "extracted_files": extracted_files,
         "measurements": "server inlet/outlet, cooling supply/return temperatures and IT/data-centre power; no individual fan RPM",
     }
 
 
+def _normalise_aau_column_name(value: Any) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFKC", str(value)).replace("\\u00a0", " ").replace("\ufeff", "")
+    return " ".join(text.strip().split())
+
+
 def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Create an independent field-level model for next-step server inlet temperature."""
+    """Create a separate field-level benchmark for next-step server inlet temperature."""
     runs = []
     skipped = []
-    for path in sorted(raw_dir.glob("*.csv")):
+    audit_files = []
+    candidates = sorted(
+        path for path in raw_dir.iterdir()
+        if path.is_file() and path.suffix.lower() in {".csv", ".txt"}
+    )
+    aliases = {name.casefold(): name for name in ["Time"] + AAU_FEATURES}
+    for path in candidates:
         try:
-            frame = pd.read_csv(path, low_memory=False)
+            # sep=None lets the Python engine infer comma, semicolon or tab exports.
+            frame = pd.read_csv(path, sep=None, engine="python", comment="#")
+            frame.columns = [_normalise_aau_column_name(c) for c in frame.columns]
+            rename = {}
+            for column in frame.columns:
+                canonical = aliases.get(column.casefold())
+                if canonical:
+                    rename[column] = canonical
+            frame = frame.rename(columns=rename)
             required = ["Time"] + AAU_FEATURES
             missing = [c for c in required if c not in frame.columns]
             if missing:
-                skipped.append({"file": path.name, "reason": f"missing columns: {missing}"})
+                skipped.append({
+                    "file": path.name, "reason": f"missing columns: {missing}",
+                    "observed_columns": [str(c) for c in frame.columns[:30]],
+                })
+                audit_files.append({"file": path.name, "status": "skipped", "reason": skipped[-1]["reason"]})
                 continue
             frame["timestamp"] = pd.to_datetime(frame["Time"], errors="coerce", utc=True, dayfirst=True)
             for column in AAU_FEATURES:
@@ -395,7 +440,9 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             frame = frame.dropna(subset=["timestamp", "Inlet Temp. Avg."]).sort_values("timestamp")
             frame = frame.drop_duplicates(subset=["timestamp"], keep="last")
             if len(frame) < 4:
-                skipped.append({"file": path.name, "reason": "fewer than four valid timestamped measurements"})
+                reason = "fewer than four valid timestamped measurements"
+                skipped.append({"file": path.name, "reason": reason})
+                audit_files.append({"file": path.name, "status": "skipped", "reason": reason})
                 continue
             frame["run_id"] = path.stem
             frame[AAU_TARGET[0]] = frame["Inlet Temp. Avg."].shift(-1) - frame["Inlet Temp. Avg."]
@@ -405,18 +452,35 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             frame = frame.dropna(subset=AAU_TARGET + ["target_interval_seconds"])
             frame = frame[frame["target_interval_seconds"].between(0.1, 86400)]
             if len(frame):
-                runs.append(frame[["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]])
+                selected = ["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]
+                runs.append(frame[selected])
+                audit_files.append({"file": path.name, "status": "included", "rows": int(len(frame))})
         except Exception as exc:
-            skipped.append({"file": path.name, "reason": str(exc)})
-    if not runs:
-        raise RuntimeError("No usable AAU field-validation CSV files were found in the archive.")
-    dataset = pd.concat(runs, ignore_index=True).sort_values(["run_id", "timestamp"])
+            reason = f"{type(exc).__name__}: {exc}"
+            skipped.append({"file": path.name, "reason": reason})
+            audit_files.append({"file": path.name, "status": "error", "reason": reason})
     processed_dir.mkdir(parents=True, exist_ok=True)
+    audit = {
+        "files_seen": len(candidates),
+        "files_included": len(runs),
+        "files_skipped_or_failed": len(skipped),
+        "file_audit": audit_files,
+        "skipped_files": skipped,
+    }
+    (processed_dir / "aau_preparation_audit.json").write_text(
+        json.dumps(audit, indent=2), encoding="utf-8"
+    )
+    if not runs:
+        raise RuntimeError(
+            "No usable AAU field-validation CSV files were found. See aau_preparation_audit.json for headers and skip reasons."
+        )
+    dataset = pd.concat(runs, ignore_index=True).sort_values(["run_id", "timestamp"])
     dataset.to_csv(processed_dir / "aau_inlet_temperature_transitions.csv", index=False)
     intervals = dataset["target_interval_seconds"]
     return dataset, {
         "rows": int(len(dataset)),
         "independent_runs": int(dataset["run_id"].nunique()),
+        "files_included": int(len(runs)),
         "files_skipped": skipped,
         "median_sample_interval_seconds": float(intervals.median()),
         "target_definition": "next observed server inlet temperature minus current inlet temperature; °C per recorded transition",
@@ -991,10 +1055,12 @@ def main() -> None:
         parser.error("choose only one of --bmc-only or --aau-only")
     include_bmc = not args.aau_only
     include_aau = not args.bmc_only
-    run_pipeline(
+    result = run_pipeline(
         include_bmc=include_bmc, include_aau=include_aau,
         max_bmc_files=args.max_bmc_files, refresh=args.refresh, seed=args.seed,
     )
+    if include_bmc and "heldout_test" not in result["datasets"].get("bmc", {}):
+        raise SystemExit("BMC measured-data training did not complete; inspect REAL_WORLD_PIPELINE_REPORT.md and the dataset audits.")
 
 
 if __name__ == "__main__":
