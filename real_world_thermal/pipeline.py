@@ -54,6 +54,12 @@ AAU_RECORD_URL = f"https://zenodo.org/api/records/{AAU_RECORD_ID}"
 
 BMC_ZONES = ["Cpu1_Temp", "Cpu2_Temp", "Chipset_Temp", "Chipset2_Temp"]
 BMC_FANS = ["FAN1", "FAN2", "FAN3", "FAN4"]
+BMC_TEMPERATURE_COLUMNS = (
+    BMC_ZONES + ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp", "PSU1_Inlet", "PSU2_Inlet"]
+)
+BMC_POWER_COLUMNS = ["PSU1_Total_Power", "PSU2_Total_Power"]
+BMC_VOLTAGE_COLUMNS = ["PSU1_VIN", "PSU2_VIN"]
+BMC_CURRENT_COLUMNS = ["PSU1_CIN", "PSU2_CIN"]
 BMC_NUMERIC_CANDIDATES = (
     BMC_ZONES + BMC_FANS + [f"{c}_lag1" for c in BMC_FANS] +
     ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp",
@@ -217,6 +223,52 @@ def read_bmc_export(path: Path) -> pd.DataFrame:
     return frame.reset_index(drop=True)
 
 
+def _normalise_bmc_sensor_scales(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Convert clearly scaled Redfish exports to engineering units.
+
+    The upstream collector writes Redfish Value * 10**Scale into InfluxDB.
+    Historical runs show powers-of-ten differences for the same sensor
+    families. Factors are inferred from run-level median magnitude and broad
+    physical plausibility ranges, and the selected factors are retained in
+    the data. The original Redfish Scale metadata is not present in the CSV,
+    so this is a documented, auditable inference rather than an exact recovery
+    of original sensor metadata.
+    """
+    normalised = frame.copy()
+    scales: dict[str, float] = {}
+
+    core = normalised[[c for c in BMC_ZONES if c in normalised]].apply(
+        pd.to_numeric, errors="coerce"
+    )
+    core_median = float(core.stack().median()) if not core.empty else float("nan")
+    temperature_divisor = 1000.0 if np.isfinite(core_median) and core_median > 1000.0 else 1.0
+    for column in BMC_TEMPERATURE_COLUMNS:
+        if column in normalised.columns:
+            normalised[column] = pd.to_numeric(normalised[column], errors="coerce") / temperature_divisor
+    scales["temperature_divisor"] = temperature_divisor
+
+    for column in BMC_POWER_COLUMNS:
+        if column in normalised.columns:
+            median = pd.to_numeric(normalised[column], errors="coerce").median()
+            divisor = 1_000_000.0 if pd.notna(median) and median > 100_000.0 else 1.0
+            normalised[column] = pd.to_numeric(normalised[column], errors="coerce") / divisor
+            scales[f"{column}_divisor"] = divisor
+    for column in BMC_VOLTAGE_COLUMNS:
+        if column in normalised.columns:
+            median = pd.to_numeric(normalised[column], errors="coerce").median()
+            divisor = 1000.0 if pd.notna(median) and median > 1000.0 else 1.0
+            normalised[column] = pd.to_numeric(normalised[column], errors="coerce") / divisor
+            scales[f"{column}_divisor"] = divisor
+    for column in BMC_CURRENT_COLUMNS:
+        if column in normalised.columns:
+            median = pd.to_numeric(normalised[column], errors="coerce").median()
+            divisor = 1000.0 if pd.notna(median) and median > 10.0 else 1.0
+            normalised[column] = pd.to_numeric(normalised[column], errors="coerce") / divisor
+            scales[f"{column}_divisor"] = divisor
+
+    return normalised, scales
+
+
 def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     """Create one file/run of real measured component-temperature transitions."""
     frame = read_bmc_export(path)
@@ -232,6 +284,7 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
             frame[column] = np.nan
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
 
+    frame, unit_scales = _normalise_bmc_sensor_scales(frame)
     frame = frame.dropna(subset=BMC_ZONES + BMC_FANS + ["Inlet_Temp"]).copy()
     if len(frame) < 4:
         return pd.DataFrame()
@@ -246,7 +299,10 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     frame["governor"] = governor
     frame["workload_label"] = workload
     frame["workload_vm_count"] = _workload_vm_count(workload)
-    frame["fan_mode_setting"] = _fan_mode_value(fan_mode)
+    # PWM percentages and PID set-points have different physical meanings.
+    # Keep fan_mode categorical; do not collapse them into one numeric feature.
+    frame["temperature_export_divisor"] = unit_scales["temperature_divisor"]
+    frame["unit_normalization_json"] = json.dumps(unit_scales, sort_keys=True)
 
     for fan in BMC_FANS:
         frame[f"{fan}_lag1"] = frame[fan].shift(1)
@@ -261,8 +317,8 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     frame = frame[frame["target_interval_seconds"].between(0.1, 3600.0)]
     keep = list(dict.fromkeys(
         ["timestamp", "run_id", "source_file", "fan_mode", "governor",
-         "workload_label", "workload_vm_count", "fan_mode_setting",
-         "target_interval_seconds"] +
+         "workload_label", "workload_vm_count", "temperature_export_divisor",
+         "unit_normalization_json", "target_interval_seconds"] +
         [c for c in BMC_NUMERIC_CANDIDATES if c in frame.columns] +
         target_columns
     ))
@@ -414,6 +470,14 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
         if path.is_file() and path.suffix.lower() in {".csv", ".txt"}
     )
     aliases = {name.casefold(): name for name in ["Time"] + AAU_FEATURES}
+    aliases.update({
+        "inlet temp avg": "Inlet Temp. Avg.",
+        "outlet avg temp": "Outlet Temp. Avg.",
+        "cooling supply average": "Cooling Supply Avg.",
+        "cooling return average": "Cooling Return Avg.",
+        "p_it": "PIT",
+        "p_dc": "PDC",
+    })
     for path in candidates:
         try:
             # sep=None lets the Python engine infer comma, semicolon or tab exports.
@@ -777,6 +841,8 @@ def run_grouped_benchmark(
     best_pipeline.fit(X_train, y_train)
     best_pred = np.asarray(best_pipeline.predict(X_test), dtype=float)
     best_metrics = _metric_bundle(y_test, best_pred, target_cols)
+    train_pred = np.asarray(best_pipeline.predict(X_train), dtype=float)
+    train_metrics = _metric_bundle(y_train, train_pred, target_cols)
 
     # Delta=0 is the persistence baseline for a next-step temperature-change task.
     persistence_pred = np.zeros_like(y_test)
@@ -796,7 +862,20 @@ def run_grouped_benchmark(
         "targets": target_cols,
         "cv": cv_rows,
         "selected_model": best_name,
+        "train_fit": train_metrics,
         "heldout_test": best_metrics,
+        "generalization_analysis": {
+            "train_mae": train_metrics["mae"],
+            "heldout_test_mae": best_metrics["mae"],
+            "absolute_train_test_mae_gap": float(best_metrics["mae"] - train_metrics["mae"]),
+            "relative_train_test_mae_gap_percent": (
+                float(100.0 * (best_metrics["mae"] - train_metrics["mae"]) / train_metrics["mae"])
+                if train_metrics["mae"] > 0 else None
+            ),
+            "best_grouped_cv_mae_mean": float(cv_rows[0]["cv_mae_mean"]),
+            "best_grouped_cv_mae_std": float(cv_rows[0]["cv_mae_std"]),
+            "interpretation_note": "Compare train, grouped cross-validation and held-out errors; the gap alone is not a complete overfitting diagnosis.",
+        },
         "persistence_baseline": persistence_metrics,
         "heldout_mae_improvement_vs_persistence_percent": (
             100.0 * (persistence_metrics["mae"] - best_metrics["mae"]) / persistence_metrics["mae"]
@@ -881,6 +960,8 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         f"- Independent runs: {metrics.get('independent_runs', 'n/a')}",
         f"- Selected model: {metrics.get('selected_model', 'n/a')}",
         f"- Group overlap between train and test: {metrics.get('run_overlap', [])}",
+        f"- Train-fit MAE: {metrics.get('train_fit', {}).get('mae', float('nan')):.6f} °C/transition",
+        f"- Best grouped-CV MAE: {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_mean', float('nan')):.6f} ± {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_std', float('nan')):.6f} °C/transition",
         "",
         "## Held-out test performance",
         "",
@@ -922,6 +1003,8 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         "- BMC fan RPM is measured, but the public dataset does not provide a controlled N−1 failure experiment for every fan.",
         "- The dataset's file-level fan/workload labels are metadata from the upstream inventory, not direct measured workload telemetry for every row.",
         "- The next-observation target uses the source sampling interval; it is not a fixed one-second temperature rate.",
+        "- The upstream collector writes Redfish Value multiplied by 10**Scale. The public CSV no longer retains each original Scale value. Historical files contain powers-of-ten differences; this pipeline infers and records per-run temperature, power, voltage and current divisors from physical-range checks. These inferred conversions must be verified against the source hardware metadata before engineering use.",
+        "- PWM fan settings and PID temperature set-points are kept categorical because they are not the same physical quantity.",
         "- A model trained on one server should not be represented as universally transferable to other enclosures without external validation.",
         "- The AAU field dataset is evaluated separately because it has facility-level temperatures and power but no individual fan RPM inputs.",
         "- This is offline prediction evaluation, not proof that an autonomous cooling controller is safe or effective on physical hardware.",
