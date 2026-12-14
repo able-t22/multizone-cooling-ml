@@ -60,3 +60,22 @@ def test_bmc_run_filters_non_bmc_rows_and_aligns_next_sample(tmp_path: Path):
     assert run.iloc[0]['target_delta_Cpu1_Temp'] == 1.0
     assert run.iloc[0]['FAN1_lag1'] == 1500
     assert (run['target_interval_seconds'] > 0).all()
+    assert run.columns.is_unique
+
+
+def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path):
+    from real_world_thermal.pipeline import prepare_aau_dataset
+
+    path = tmp_path / "BaselineTest_25percent.csv"
+    path.write_text(
+        "Time;Inlet Temp. Avg.\\u00a0;Outlet Temp. Avg.;Cooling Supply Avg.;Cooling Return Avg.;PIT;PDC\\n"
+        "2025-01-01 00:00:00;24.0;30.0;18.0;25.0;10.0;15.0\\n"
+        "2025-01-01 00:01:00;24.2;30.2;18.0;25.1;10.2;15.2\\n"
+        "2025-01-01 00:02:00;24.4;30.3;18.1;25.2;10.3;15.3\\n"
+        "2025-01-01 00:03:00;24.5;30.4;18.1;25.2;10.4;15.4\\n",
+        encoding="utf-8",
+    )
+    processed, metadata = prepare_aau_dataset(tmp_path, tmp_path / "processed")
+    assert len(processed) == 3
+    assert metadata["independent_runs"] == 1
+    assert processed.iloc[0]["target_delta_inlet_temperature"] == 0.2
