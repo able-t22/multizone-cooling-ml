@@ -6,6 +6,10 @@ import pandas as pd
 from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
     _normalise_bmc_sensor_scales, add_future_horizon_targets,
+    BMC_COLLECTOR_PATH, BMC_COLLECTOR_BLOB_SHA, BMC_SCALE_TRANSFORM,
+)
+from real_world_thermal.feature_ablation import (
+    canonical_workload_family, canonical_fan_family,
 )
 
 def test_parse_bmc_inventory_extracts_run_metadata():
@@ -62,6 +66,13 @@ def test_bmc_run_filters_non_bmc_rows_and_aligns_next_sample(tmp_path: Path):
     assert run.iloc[0]['FAN1_lag1'] == 1500
     assert run.iloc[0]['previous_delta_Cpu1_Temp'] == 1.0
     assert run.iloc[0]['previous_interval_seconds'] == 60.0
+    assert run.iloc[0]['source_export_Cpu1_Temp'] == 40
+    assert run.iloc[0]['Cpu1_Temp'] == 40
+    unit_audit = __import__('json').loads(run.iloc[0]['unit_normalization_json'])
+    assert unit_audit['original_scale_metadata_in_csv'] is False
+    assert unit_audit['source_collector_blob_sha'] == BMC_COLLECTOR_BLOB_SHA
+    assert BMC_COLLECTOR_PATH.endswith('fetchbmc.py')
+    assert BMC_SCALE_TRANSFORM == 'round(Value * 10**Scale, 2)'
     assert (run['target_interval_seconds'] > 0).all()
     assert run.columns.is_unique
 
@@ -115,6 +126,9 @@ def test_bmc_sensor_scale_normalization_is_recorded_and_converts_units():
     assert normalized["PSU1_CIN"].iloc[0] == 0.6
     assert divisors["temperature_divisor"] == 1000.0
     assert divisors["PSU1_Total_Power_divisor"] == 1000000.0
+    assert divisors["original_scale_metadata_in_csv"] is False
+    assert divisors["divisors_are_inferred"] is True
+    assert divisors["source_scale_transform_before_export"] == BMC_SCALE_TRANSFORM
 
 
 
@@ -156,3 +170,14 @@ def test_aau_numeric_time_is_interpreted_as_elapsed_seconds(tmp_path: Path):
     assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
     assert processed.iloc[1]["previous_interval_seconds"] == 2.0
     assert abs(processed.iloc[1]["previous_delta_Inlet Temp. Avg."] - 0.2) < 1e-9
+
+
+
+def test_workload_and_fan_family_normalization_preserves_broad_groups():
+    assert canonical_workload_family("For-And-Join & 16 VMs") == "for_and_join"
+    assert canonical_workload_family("SPECInt2006") == "specint2006"
+    assert canonical_workload_family("llama-bench Qwen3-8B") == "llamabench"
+    assert canonical_fan_family("PWM 30/255") == "pwm"
+    assert canonical_fan_family("PID 35") == "pid"
+    assert canonical_fan_family("PPID 35") == "pid"
+    assert canonical_fan_family("TEAP") == "teap"
