@@ -60,18 +60,26 @@ BMC_TEMPERATURE_COLUMNS = (
 BMC_POWER_COLUMNS = ["PSU1_Total_Power", "PSU2_Total_Power"]
 BMC_VOLTAGE_COLUMNS = ["PSU1_VIN", "PSU2_VIN"]
 BMC_CURRENT_COLUMNS = ["PSU1_CIN", "PSU2_CIN"]
+BMC_HISTORY_FEATURES = (
+    ["previous_interval_seconds"] +
+    [f"previous_delta_{column}" for column in BMC_ZONES]
+)
 BMC_NUMERIC_CANDIDATES = (
     BMC_ZONES + BMC_FANS + [f"{c}_lag1" for c in BMC_FANS] +
     ["Inlet_Temp", "Outlet_Temp", "IO_Outlet_Temp",
      "PSU1_FAN", "PSU2_FAN", "PSU1_Inlet", "PSU2_Inlet",
      "PSU1_Total_Power", "PSU2_Total_Power", "PSU1_VIN", "PSU2_VIN",
-     "PSU1_CIN", "PSU2_CIN", "workload_vm_count"]
+     "PSU1_CIN", "PSU2_CIN", "workload_vm_count"] + BMC_HISTORY_FEATURES
 )
 BMC_CATEGORICAL = ["fan_mode", "governor", "workload_label"]
 AAU_FEATURES = [
     "Inlet Temp. Avg.", "Outlet Temp. Avg.", "Cooling Supply Avg.",
     "Cooling Return Avg.", "PIT", "PDC"
 ]
+AAU_HISTORY_FEATURES = (
+    ["previous_interval_seconds"] +
+    [f"previous_delta_{column}" for column in AAU_FEATURES]
+)
 AAU_TARGET = ["target_delta_inlet_temperature"]
 
 SESSION = requests.Session()
@@ -325,6 +333,14 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
     frame = frame.dropna(subset=BMC_ZONES + BMC_FANS + ["Inlet_Temp"]).copy()
     if len(frame) < 4:
         return pd.DataFrame()
+
+    # History features use only measurements already observed at the current
+    # timestamp. The forward target interval is deliberately not a predictor.
+    frame["previous_interval_seconds"] = (
+        frame["timestamp"] - frame["timestamp"].shift(1)
+    ).dt.total_seconds()
+    for zone in BMC_ZONES:
+        frame[f"previous_delta_{zone}"] = frame[zone].diff()
 
     run_meta = metadata.get(path.name, {})
     fan_mode = run_meta.get("fan_mode", "unknown")
@@ -598,6 +614,13 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             frame = frame.dropna(subset=["timestamp", "Inlet Temp. Avg."]).sort_values("timestamp")
             file_record["rows_after_timestamp_and_inlet_filter"] = int(len(frame))
             frame = frame.drop_duplicates(subset=["timestamp"], keep="last")
+            # Add only backward-looking telemetry. The next-observation target
+            # and its interval remain labels/metadata, never model features.
+            frame["previous_interval_seconds"] = (
+                frame["timestamp"] - frame["timestamp"].shift(1)
+            ).dt.total_seconds()
+            for feature in AAU_FEATURES:
+                frame[f"previous_delta_{feature}"] = frame[feature].diff()
             if len(frame) < 4:
                 reason = "fewer than four valid timestamped measurements"
                 skipped.append({"file": path.name, "reason": reason})
@@ -617,7 +640,10 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             frame = frame[frame["target_interval_seconds"].between(0.1, 86400)]
             file_record["rows_after_interval_filter"] = int(len(frame))
             if len(frame):
-                selected = ["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]
+                selected = (
+                    ["timestamp", "run_id"] + AAU_FEATURES + AAU_HISTORY_FEATURES
+                    + AAU_TARGET + ["target_interval_seconds"]
+                )
                 runs.append(frame[selected])
                 file_record.update({"status": "included", "rows": int(len(frame)),
                                     "observed_columns": [str(c) for c in frame.columns[:30]]})
@@ -1077,6 +1103,17 @@ def run_grouped_benchmark(
 
 
 def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
+    persistence = metrics.get("persistence_baseline", {})
+    persistence_mae = persistence.get("mae")
+    improvement = metrics.get("heldout_mae_improvement_vs_persistence_percent")
+    if improvement is None:
+        persistence_comparison = "- Relative MAE versus persistence: not available."
+    else:
+        direction = "lower" if improvement >= 0 else "higher"
+        persistence_comparison = (
+            f"- Selected-model MAE is {abs(improvement):.2f}% {direction} than "
+            "the zero-change persistence baseline."
+        )
     lines = [
         f"# Real-world thermal ML report — {metrics.get('dataset', 'dataset')}",
         "",
@@ -1101,6 +1138,12 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         f"| MAE | {metrics.get('heldout_test', {}).get('mae', float('nan')):.6f} °C/transition |",
         f"| RMSE | {metrics.get('heldout_test', {}).get('rmse', float('nan')):.6f} °C/transition |",
         f"| R² (uniform average) | {metrics.get('heldout_test', {}).get('r2_uniform_average', float('nan')):.6f} |",
+        "",
+        "## Zero-change persistence baseline",
+        "",
+        f"- Persistence MAE: {persistence_mae if persistence_mae is not None else float('nan'):.6f} °C per transition",
+        f"- Persistence RMSE: {persistence.get('rmse', float('nan')):.6f} °C per transition",
+        persistence_comparison,
         "",
         "The tolerance scores below are regression tolerance rates, **not classification accuracy**.",
         "",
@@ -1240,7 +1283,7 @@ def run_pipeline(*, include_bmc: bool = True, include_aau: bool = True,
             metrics = run_grouped_benchmark(
                 frame,
                 target_cols=AAU_TARGET,
-                numeric_candidates=AAU_FEATURES,
+                numeric_candidates=AAU_FEATURES + AAU_HISTORY_FEATURES,
                 categorical_candidates=[],
                 dataset_name="AAU measured server-room field data",
                 output_dir=OUT / "aau",
