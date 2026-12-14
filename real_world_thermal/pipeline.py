@@ -47,7 +47,6 @@ PROCESSED = Path(__file__).resolve().parent / "data" / "processed"
 # Pin the BMC repository revision so repeated runs use a stable upstream snapshot.
 BMC_REPO = "arealuser/bmcdata"
 BMC_COMMIT = "24904fa9a9bac49a3f6f3198bb04e1be5e2707ea"
-BMC_API = f"https://api.github.com/repos/{BMC_REPO}/contents/data?ref={BMC_COMMIT}"
 BMC_README = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/README.md"
 BMC_COLLECTOR_PATH = "scripts/controller/fetchbmc.py"
 BMC_COLLECTOR_BLOB_SHA = "f5e0318a1c2cf547c2205f6255a761707455e826"
@@ -135,40 +134,55 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
     target.mkdir(parents=True, exist_ok=True)
     readme = _get(BMC_README).text
     inventory = parse_bmc_inventory(readme)
-    listing = _get(BMC_API).json()
-    files = [item for item in listing if item.get("type") == "file" and item.get("name", "").endswith(".csv")]
-    files.sort(key=lambda item: item["name"])
+
+    # The pinned README's Dataset Inventory is the reproducible file manifest.
+    # Avoid the GitHub Contents API listing endpoint: unauthenticated CI requests
+    # can hit its shared rate limit. Raw content URLs are pinned to the same commit.
+    names = sorted(inventory)
+    if not names:
+        raise RuntimeError(
+            "The pinned BMC README contains no Dataset Inventory CSV entries; "
+            "refusing to guess files from a mutable upstream listing."
+        )
     if max_files > 0:
-        files = files[:max_files]
+        names = names[:max_files]
+
     downloaded, skipped, bytes_total = [], [], 0
-    for item in files:
-        name = item["name"]
+    file_manifest = []
+    for name in names:
         destination = target / name
-        if destination.exists() and not refresh and destination.stat().st_size == item.get("size"):
+        if destination.exists() and not refresh:
             skipped.append(name)
             bytes_total += destination.stat().st_size
-            continue
-        url = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/data/{name}"
-        response = _get(url)
-        destination.write_bytes(response.content)
-        downloaded.append(name)
-        bytes_total += len(response.content)
+        else:
+            url = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/data/{name}"
+            response = _get(url)
+            if not response.content:
+                raise RuntimeError(f"Pinned BMC source file is empty: {name}")
+            destination.write_bytes(response.content)
+            downloaded.append(name)
+            bytes_total += len(response.content)
+        file_manifest.append(name)
+
     metadata_path = target / "upstream_inventory.json"
     metadata_path.write_text(json.dumps({
         "source_repository": f"https://github.com/{BMC_REPO}",
         "source_commit": BMC_COMMIT,
         "license": "MIT (upstream repository license; retain attribution)",
         "inventory": inventory,
-        "files": [item["name"] for item in files],
+        "files": file_manifest,
+        "manifest_source": "Dataset Inventory table in the README at the pinned commit",
+        "github_contents_api_used": False,
     }, indent=2), encoding="utf-8")
     return target, {
         "source": f"https://github.com/{BMC_REPO}",
         "commit": BMC_COMMIT,
-        "files_available": len(files),
+        "files_available": len(names),
         "files_downloaded_this_run": len(downloaded),
         "files_reused_from_cache": len(skipped),
         "downloaded_bytes_or_cached_bytes": bytes_total,
         "inventory_entries_with_scenario_metadata": len(inventory),
+        "manifest_source": "pinned README Dataset Inventory; GitHub Contents API listing avoided",
         "collector_source": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
         "collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
         "collector_scale_transform": BMC_SCALE_TRANSFORM,
