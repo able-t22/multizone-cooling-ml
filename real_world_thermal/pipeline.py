@@ -376,11 +376,22 @@ def prepare_bmc_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
     dataset.to_csv(processed_dir / "bmc_component_temperature_transitions.csv", index=False)
     run_summary = dataset.groupby("run_id").size()
     intervals = dataset["target_interval_seconds"].dropna()
+    unit_scales_by_run = {
+        str(run_id): json.loads(group["unit_normalization_json"].iloc[0])
+        for run_id, group in dataset.groupby("run_id", sort=True)
+    }
+    temperature_divisor_counts = {
+        str(key): int(value)
+        for key, value in dataset.groupby("run_id")["temperature_export_divisor"].first().value_counts().sort_index().items()
+    }
     metadata = {
         "source_files_seen": len(source_files),
         "rows": int(len(dataset)),
         "independent_runs": int(dataset["run_id"].nunique()),
         "files_included": int(len(all_runs)),
+        "unit_normalization_method": "run-wise magnitude heuristic; original Redfish Scale is not present in exported CSV",
+        "temperature_export_divisor_run_counts": temperature_divisor_counts,
+        "unit_scales_by_run": unit_scales_by_run,
         "files_skipped": skipped,
         "median_sample_interval_seconds": float(intervals.median()),
         "p10_sample_interval_seconds": float(intervals.quantile(0.10)),
