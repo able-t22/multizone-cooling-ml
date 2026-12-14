@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-world-thermal-ml-${{ github.ref }}
+  group: real-world-thermal-ml-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
