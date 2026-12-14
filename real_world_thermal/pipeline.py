@@ -14,6 +14,7 @@ import copy
 import csv
 import io
 import json
+import hashlib
 import math
 import re
 import sys
@@ -43,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(__file__).resolve().parent / "outputs"
 RAW = Path(__file__).resolve().parent / "data" / "raw"
 PROCESSED = Path(__file__).resolve().parent / "data" / "processed"
+BMC_FILE_MANIFEST_PATH = Path(__file__).resolve().parent / "bmc_file_manifest.json"
 
 # Pin the BMC repository revision so repeated runs use a stable upstream snapshot.
 BMC_REPO = "arealuser/bmcdata"
@@ -136,48 +138,82 @@ def parse_bmc_inventory(readme_text: str) -> dict[str, dict[str, str]]:
     return metadata
 
 
+def _git_blob_sha1(content: bytes) -> str:
+    """Return the canonical Git blob SHA-1 for a file payload."""
+    header = f"blob {len(content)}\\0".encode("ascii")
+    return hashlib.sha1(header + content).hexdigest()
+
+
 def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[Path, dict[str, Any]]:
-    """Download upstream measured BMC telemetry CSVs and their source metadata."""
+    """Download the exact CSV file set pinned by the upstream Git tree manifest."""
     target = RAW / "bmc"
     target.mkdir(parents=True, exist_ok=True)
     readme = _get(BMC_README).text
     inventory = parse_bmc_inventory(readme)
 
-    # The pinned README's Dataset Inventory is the reproducible file manifest.
-    # Avoid the GitHub Contents API listing endpoint: unauthenticated CI requests
-    # can hit its shared rate limit. Raw content URLs are pinned to the same commit.
-    names = sorted(inventory)
-    if not names:
+    manifest = json.loads(BMC_FILE_MANIFEST_PATH.read_text(encoding="utf-8"))
+    if manifest.get("source_commit") != BMC_COMMIT:
         raise RuntimeError(
-            "The pinned BMC README contains no Dataset Inventory CSV entries; "
-            "refusing to guess files from a mutable upstream listing."
+            "BMC file manifest source_commit does not match BMC_COMMIT; "
+            "refusing to mix upstream revisions."
         )
-    if max_files > 0:
-        names = names[:max_files]
+    if manifest.get("source_repository") != f"https://github.com/{BMC_REPO}":
+        raise RuntimeError("BMC file manifest belongs to an unexpected repository.")
+    entries = manifest.get("files", [])
+    if not entries:
+        raise RuntimeError("Pinned BMC Git-tree file manifest contains no CSV files.")
+    if len({entry.get("name") for entry in entries}) != len(entries):
+        raise RuntimeError("Pinned BMC Git-tree file manifest contains duplicate names.")
+    if any(
+        not re.fullmatch(r"\\d{12}\\.csv", str(entry.get("name", "")))
+        or not isinstance(entry.get("size_bytes"), int)
+        or entry["size_bytes"] <= 0
+        or not re.fullmatch(r"[0-9a-f]{40}", str(entry.get("git_blob_sha", "")))
+        for entry in entries
+    ):
+        raise RuntimeError("Pinned BMC Git-tree manifest contains invalid file metadata.")
 
-    downloaded, skipped, missing_at_commit, bytes_total = [], [], [], 0
+    if max_files > 0:
+        entries = entries[:max_files]
+
+    downloaded, skipped, bytes_total = [], [], 0
     file_manifest = []
-    for name in names:
+    for entry in entries:
+        name = entry["name"]
+        expected_size = int(entry["size_bytes"])
+        expected_sha = entry["git_blob_sha"]
         destination = target / name
+
+        cached_ok = False
         if destination.exists() and not refresh:
-            skipped.append(name)
-            bytes_total += destination.stat().st_size
-        else:
+            cached = destination.read_bytes()
+            cached_ok = (
+                len(cached) == expected_size
+                and _git_blob_sha1(cached) == expected_sha
+            )
+            if cached_ok:
+                skipped.append(name)
+                bytes_total += len(cached)
+
+        if not cached_ok:
             url = f"https://raw.githubusercontent.com/{BMC_REPO}/{BMC_COMMIT}/data/{name}"
-            try:
-                response = _get(url)
-            except requests.HTTPError as exc:
-                if exc.response is not None and exc.response.status_code == 404:
-                    # The pinned README inventory can contain stale rows.
-                    # Record the discrepancy; never silently invent or replace a file.
-                    missing_at_commit.append(name)
-                    continue
-                raise
-            if not response.content:
-                raise RuntimeError(f"Pinned BMC source file is empty: {name}")
-            destination.write_bytes(response.content)
+            response = _get(url)
+            payload = response.content
+            if len(payload) != expected_size:
+                raise RuntimeError(
+                    f"Pinned BMC file size mismatch for {name}: "
+                    f"expected {expected_size}, received {len(payload)}."
+                )
+            actual_sha = _git_blob_sha1(payload)
+            if actual_sha != expected_sha:
+                raise RuntimeError(
+                    f"Pinned BMC Git blob SHA mismatch for {name}: "
+                    f"expected {expected_sha}, received {actual_sha}."
+                )
+            destination.write_bytes(payload)
             downloaded.append(name)
-            bytes_total += len(response.content)
+            bytes_total += len(payload)
+
         file_manifest.append(name)
 
     metadata_path = target / "upstream_inventory.json"
@@ -185,23 +221,33 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
         "source_repository": f"https://github.com/{BMC_REPO}",
         "source_commit": BMC_COMMIT,
         "license": "MIT (upstream repository license; retain attribution)",
-        "inventory": inventory,
+        "readme_inventory": inventory,
         "files": file_manifest,
-        "files_missing_from_pinned_commit": missing_at_commit,
-        "manifest_source": "Dataset Inventory table in the README at the pinned commit",
+        "file_manifest_source": BMC_FILE_MANIFEST_PATH.name,
+        "file_manifest_git_tree": manifest.get("manifest_source"),
+        "readme_inventory_count": manifest.get("readme_inventory_count"),
+        "readme_entries_not_in_tree": manifest.get("readme_entries_not_in_tree", []),
+        "tree_entries_missing_readme_metadata": manifest.get(
+            "tree_entries_missing_readme_metadata", []
+        ),
+        "file_sha_and_size_verified": True,
         "github_contents_api_used": False,
     }, indent=2), encoding="utf-8")
+
     return target, {
         "source": f"https://github.com/{BMC_REPO}",
         "commit": BMC_COMMIT,
-        "inventory_entries_in_readme": len(names),
         "files_available_at_pinned_commit": len(file_manifest),
-        "files_missing_from_pinned_commit": missing_at_commit,
         "files_downloaded_this_run": len(downloaded),
-        "files_reused_from_cache": len(skipped),
+        "files_reused_from_verified_cache": len(skipped),
         "downloaded_bytes_or_cached_bytes": bytes_total,
-        "inventory_entries_with_scenario_metadata": len(inventory),
-        "manifest_source": "pinned README Dataset Inventory; GitHub Contents API listing avoided",
+        "readme_inventory_entries": len(inventory),
+        "readme_entries_not_in_tree": manifest.get("readme_entries_not_in_tree", []),
+        "tree_entries_missing_readme_metadata": manifest.get(
+            "tree_entries_missing_readme_metadata", []
+        ),
+        "manifest_source": BMC_FILE_MANIFEST_PATH.name,
+        "manifest_file_count": int(manifest.get("file_count", len(entries))),
         "github_contents_api_used": False,
         "collector_source": f"https://github.com/{BMC_REPO}/blob/{BMC_COMMIT}/{BMC_COLLECTOR_PATH}",
         "collector_blob_sha": BMC_COLLECTOR_BLOB_SHA,
@@ -209,7 +255,6 @@ def download_bmc_dataset(*, max_files: int = 0, refresh: bool = False) -> tuple[
         "collector_persists_original_scale_metadata": False,
         "license": "MIT; cite the upstream repository and dataset paper in research outputs",
     }
-
 
 def _workload_vm_count(label: str) -> float:
     match = re.search(r"(\d+)\s*VMs?", label, flags=re.IGNORECASE)
