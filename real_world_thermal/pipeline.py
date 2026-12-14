@@ -140,7 +140,7 @@ def parse_bmc_inventory(readme_text: str) -> dict[str, dict[str, str]]:
 
 def _git_blob_sha1(content: bytes) -> str:
     """Return the canonical Git blob SHA-1 for a file payload."""
-    header = f"blob {len(content)}\\0".encode("ascii")
+    header = f"blob {len(content)}\0".encode("ascii")
     return hashlib.sha1(header + content).hexdigest()
 
 
