@@ -78,12 +78,15 @@ def _prepare_one_run(run: pd.DataFrame) -> pd.DataFrame:
     run["target_interval_seconds"] = (
         run[TIMESTAMP].shift(-1) - run[TIMESTAMP]
     ).dt.total_seconds()
+    # The shared horizon helper expects a column named timestamp.
+    run["timestamp"] = run[TIMESTAMP]
     run = add_future_horizon_targets(
         run,
         ZONES,
         horizon_seconds=60.0,
         tolerance_seconds=30.0,
     )
+    run = run.drop(columns=["timestamp"])
     return run.dropna(
         subset=[f"target_delta_{zone}" for zone in ZONES]
         + ["target_interval_seconds"]
