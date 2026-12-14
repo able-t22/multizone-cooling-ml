@@ -128,3 +128,23 @@ def test_sixty_second_targets_use_datetime_timedelta_not_raw_integer_units():
     assert result.loc[0, "target_60s_actual_interval_seconds"] == 60.0
     assert result.loc[0, "target_delta_60s_Cpu1_Temp"] == 6.0
     assert result.loc[0, "target_delta_60s_Cpu2_Temp"] == 6.0
+
+
+
+def test_aau_numeric_time_is_interpreted_as_elapsed_seconds(tmp_path: Path):
+    from real_world_thermal.pipeline import prepare_aau_dataset
+
+    path = tmp_path / "PlateTest_50percent.csv"
+    header = "time;Inlet Temp Avg;Outlet Avg Temp;Cooling Supply Average;Cooling Return Average;P_IT;P_DC"
+    rows = [
+        "0;24.0;30.0;18.0;25.0;10.0;15.0",
+        "2;24.2;30.2;18.0;25.1;10.2;15.2",
+        "4;24.4;30.3;18.1;25.2;10.3;15.3",
+        "6;24.5;30.4;18.1;25.2;10.4;15.4",
+    ]
+    path.write_text("\\n".join([header] + rows) + "\\n", encoding="utf-8")
+    processed, metadata = prepare_aau_dataset(tmp_path, tmp_path / "processed")
+    assert len(processed) == 3
+    assert metadata["independent_runs"] == 1
+    assert metadata["median_sample_interval_seconds"] == 2.0
+    assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
