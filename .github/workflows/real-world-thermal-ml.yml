@@ -35,6 +35,8 @@ jobs:
         run: python -m pytest tests/test_real_world_thermal_pipeline.py -q
       - name: Run real-measurement pipeline
         run: python -m real_world_thermal.pipeline --all
+      - name: Run multi-seed feature ablation and operating-condition holdouts
+        run: python -m real_world_thermal.feature_ablation --seeds 42 7 21 84 123
       - name: Verify measured-data training results
         run: |
           python - <<'PY'
@@ -67,6 +69,15 @@ jobs:
           print("RLS one-step error, if any:", bmc.get("rls_benchmark_error"))
           print("AAU field benchmark status:", summary["datasets"].get("aau", {}).get("status", "not included"))
           print("AAU note:", summary["datasets"].get("aau", {}).get("error", "trained"))
+          ablation_dir = root / "feature_ablation"
+          ablation = json.loads((ablation_dir / "summary.json").read_text())
+          assert len(ablation["seeds"]) >= 3
+          assert ablation["results"], "Feature-ablation summary is empty"
+          assert all(row["all_splits_run_disjoint"] for row in ablation["results"])
+          for required in [ablation_dir / "metrics.csv", ablation_dir / "per_run_metrics.csv", ablation_dir / "report.md"]:
+              assert required.is_file(), f"Missing ablation output: {required}"
+          print("Multi-seed feature ablation and leave-one-category-out holdouts passed.")
+          print("Seeds:", ablation["seeds"])
           PY
       - name: Upload measured-data training artifacts
         if: always()
