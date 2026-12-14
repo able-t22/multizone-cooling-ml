@@ -314,7 +314,9 @@ def prepare_bmc_run(path: Path, metadata: dict[str, str]) -> pd.DataFrame:
 
     target_columns = [f"target_delta_{zone}" for zone in BMC_ZONES]
     frame = frame.dropna(subset=target_columns + [f"{fan}_lag1" for fan in BMC_FANS])
-    frame = frame[frame["target_interval_seconds"].between(0.1, 3600.0)]
+    # Keep transitions comparable: long telemetry gaps are not the same
+    # prediction horizon as the normal ~10–13 second BMC sampling cadence.
+    frame = frame[frame["target_interval_seconds"].between(0.1, 60.0)]
     keep = list(dict.fromkeys(
         ["timestamp", "run_id", "source_file", "fan_mode", "governor",
          "workload_label", "workload_vm_count", "temperature_export_divisor",
@@ -490,6 +492,13 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
         "p_dc": "PDC",
     })
     for path in candidates:
+        file_record = {
+            "file": path.name,
+            "path": str(path),
+            "size_bytes": int(path.stat().st_size) if path.exists() else None,
+            "status": "processing",
+        }
+        audit_files.append(file_record)
         try:
             # sep=None lets the Python engine infer comma, semicolon or tab exports.
             frame = pd.read_csv(path, sep=None, engine="python", comment="#")
@@ -503,11 +512,13 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             required = ["Time"] + AAU_FEATURES
             missing = [c for c in required if c not in frame.columns]
             if missing:
-                skipped.append({
+                skipped_record = {
                     "file": path.name, "reason": f"missing columns: {missing}",
                     "observed_columns": [str(c) for c in frame.columns[:30]],
-                })
-                audit_files.append({"file": path.name, "status": "skipped", "reason": skipped[-1]["reason"]})
+                }
+                skipped.append(skipped_record)
+                file_record.update({"status": "skipped", "reason": skipped_record["reason"],
+                                    "observed_columns": [str(c) for c in frame.columns[:30]]})
                 continue
             frame["timestamp"] = pd.to_datetime(frame["Time"], errors="coerce", utc=True, dayfirst=True)
             for column in AAU_FEATURES:
@@ -517,7 +528,7 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             if len(frame) < 4:
                 reason = "fewer than four valid timestamped measurements"
                 skipped.append({"file": path.name, "reason": reason})
-                audit_files.append({"file": path.name, "status": "skipped", "reason": reason})
+                file_record.update({"status": "skipped", "reason": reason})
                 continue
             frame["run_id"] = path.stem
             frame[AAU_TARGET[0]] = frame["Inlet Temp. Avg."].shift(-1) - frame["Inlet Temp. Avg."]
@@ -529,11 +540,14 @@ def prepare_aau_dataset(raw_dir: Path, processed_dir: Path) -> tuple[pd.DataFram
             if len(frame):
                 selected = ["timestamp", "run_id"] + AAU_FEATURES + AAU_TARGET + ["target_interval_seconds"]
                 runs.append(frame[selected])
-                audit_files.append({"file": path.name, "status": "included", "rows": int(len(frame))})
+                file_record.update({"status": "included", "rows": int(len(frame)),
+                                    "observed_columns": [str(c) for c in frame.columns[:30]]})
+            else:
+                file_record.update({"status": "skipped", "reason": "no rows remained after target/interval filtering"})
         except Exception as exc:
             reason = f"{type(exc).__name__}: {exc}"
             skipped.append({"file": path.name, "reason": reason})
-            audit_files.append({"file": path.name, "status": "error", "reason": reason})
+            file_record.update({"status": "error", "reason": reason})
     processed_dir.mkdir(parents=True, exist_ok=True)
     audit = {
         "files_seen": len(candidates),
@@ -903,8 +917,14 @@ def run_grouped_benchmark(
             rls_preprocessor = build_preprocessor(numeric_features, categorical_features)
             xtr = np.asarray(rls_preprocessor.fit_transform(X_train), dtype=float)
             xte = np.asarray(rls_preprocessor.transform(X_test), dtype=float)
+            # A near-unity forgetting factor and small prior covariance are
+            # substantially more stable for this collinear, one-hot telemetry
+            # design than the high-delta 0.995 configuration.
+            rls_forgetting_factor = 0.9999
+            rls_delta = 0.1
             rls = MultiOutputRLS(
-                xtr.shape[1], y_train.shape[1], forgetting_factor=0.995, delta=1000.0
+                xtr.shape[1], y_train.shape[1],
+                forgetting_factor=rls_forgetting_factor, delta=rls_delta
             ).fit(xtr, y_train)
             rls_frozen_pred = rls.predict(xte)
             rls_frozen_metrics = _metric_bundle(y_test, rls_frozen_pred, target_cols)
@@ -917,7 +937,7 @@ def run_grouped_benchmark(
                 positions = np.asarray(list(group_indices), dtype=int)
                 run_model = MultiOutputRLS(
                     xtr.shape[1], y_train.shape[1],
-                    forgetting_factor=0.995, delta=1000.0,
+                    forgetting_factor=rls_forgetting_factor, delta=rls_delta,
                 )
                 run_model.set_state(initial_state)
                 for pos in positions:
@@ -929,7 +949,8 @@ def run_grouped_benchmark(
             joblib.dump({
                 "preprocessor": rls_preprocessor,
                 "rls_state": initial_state,
-                "forgetting_factor": 0.995,
+                "forgetting_factor": rls_forgetting_factor,
+                "delta": rls_delta,
                 "features_numeric": numeric_features,
                 "features_categorical": categorical_features,
                 "targets": target_cols,
