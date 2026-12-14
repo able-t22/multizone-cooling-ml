@@ -7,7 +7,7 @@ from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
     _normalise_bmc_sensor_scales, add_future_horizon_targets,
     BMC_COLLECTOR_PATH, BMC_COLLECTOR_BLOB_SHA, BMC_SCALE_TRANSFORM,
-    BMC_FILE_MANIFEST_PATH, BMC_COMMIT,
+    BMC_FILE_MANIFEST_PATH, BMC_COMMIT, ZeroChangePersistence, build_candidates,
 )
 from real_world_thermal.feature_ablation import (
     canonical_workload_family, canonical_fan_family, _fit_predict,
@@ -427,3 +427,17 @@ def test_multi_horizon_targets_never_cross_independent_run_boundaries():
     assert np.isnan(run_a_last["target_delta_60s_Cpu1_Temp"])
     # The first observation in run-b can use only run-b's own future row.
     assert run_b_first["target_delta_60s_Cpu1_Temp"] == 3.0
+
+
+def test_zero_change_persistence_is_a_valid_multioutput_model_candidate():
+    import numpy as np
+
+    model = ZeroChangePersistence().fit(
+        np.asarray([[1.0, 2.0], [3.0, 4.0]]),
+        np.asarray([[0.1, -0.2], [0.3, 0.4]]),
+    )
+    prediction = model.predict(np.asarray([[10.0, 20.0], [30.0, 40.0]]))
+
+    assert prediction.shape == (2, 2)
+    assert np.array_equal(prediction, np.zeros((2, 2)))
+    assert "zero_change_persistence" in build_candidates()
