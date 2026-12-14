@@ -55,6 +55,15 @@ jobs:
           assert "heldout_test" in bmc, f"BMC training did not complete: {bmc.get('error', bmc.get('status'))}"
           assert not bmc.get("run_overlap"), f"Train/test run leakage detected: {bmc['run_overlap']}"
           assert bmc["independent_runs"] >= 5
+          assert bmc.get("persistence_baseline"), "Missing zero-change persistence baseline"
+          preparation = bmc.get("preparation", {})
+          assert preparation.get("source_files_seen") == 124, preparation
+          assert preparation.get("files_included") == 124, preparation
+          assert preparation.get("files_skipped_or_failed") == 0, preparation
+          manifest = json.loads(Path("real_world_thermal/bmc_file_manifest.json").read_text())
+          assert manifest.get("file_count") == 124
+          assert bmc.get("provenance", {}).get("manifest_file_count") == 124
+          assert bmc.get("provenance", {}).get("files_available_at_pinned_commit") == 124
           bmc60 = summary["datasets"].get("bmc_60s", {})
           assert "heldout_test" in bmc60, f"60-second BMC benchmark did not complete: {bmc60.get('error', bmc60.get('status'))}"
           assert not bmc60.get("run_overlap"), f"60-second train/test run leakage detected: {bmc60['run_overlap']}"
