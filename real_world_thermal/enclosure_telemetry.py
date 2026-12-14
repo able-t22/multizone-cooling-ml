@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,54 @@ RUN_ID = "run_id"
 REQUIRED_NUMERIC_COLUMNS = [AMBIENT] + ZONES + HEAT_INPUTS + FAN_COMMANDS + FAN_RPMS
 SENSOR_FEATURE_COLUMNS = REQUIRED_NUMERIC_COLUMNS
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "outputs" / "enclosure"
+_EXPLICIT_TIMEZONE = re.compile(
+    r"^.+[Tt ]\\d{2}:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?(?:[zZ]|[+-]\\d{2}:?\\d{2})$"
+)
+
+
+def _has_explicit_timezone(value: Any) -> bool:
+    """Reject naive timestamps instead of silently interpreting local time as UTC."""
+    if value is None or pd.isna(value):
+        return False
+    return bool(_EXPLICIT_TIMEZONE.fullmatch(str(value).strip()))
+
+
+def _run_quality_summary(group: pd.DataFrame) -> dict[str, Any]:
+    """Summarise telemetry coverage without inventing engineering pass limits."""
+    ordered = group.sort_values(TIMESTAMP)
+    intervals = ordered[TIMESTAMP].diff().dt.total_seconds().dropna()
+    interval_mean = float(intervals.mean()) if not intervals.empty else None
+    interval_median = float(intervals.median()) if not intervals.empty else None
+    interval_std = float(intervals.std(ddof=1)) if len(intervals) > 1 else None
+    channels: dict[str, Any] = {}
+    for column in REQUIRED_NUMERIC_COLUMNS:
+        values = ordered[column].to_numpy(dtype=float)
+        channels[column] = {
+            "minimum": float(np.min(values)),
+            "maximum": float(np.max(values)),
+            "range": float(np.max(values) - np.min(values)),
+            "unique_value_count": int(pd.Series(values).nunique()),
+            "within_run_change_count": int(np.count_nonzero(np.diff(values) != 0)),
+        }
+    return {
+        "start_utc": ordered[TIMESTAMP].iloc[0].isoformat(),
+        "end_utc": ordered[TIMESTAMP].iloc[-1].isoformat(),
+        "duration_seconds": float(
+            (ordered[TIMESTAMP].iloc[-1] - ordered[TIMESTAMP].iloc[0]).total_seconds()
+        ),
+        "sample_interval_seconds": {
+            "median": interval_median,
+            "mean": interval_mean,
+            "p95": float(intervals.quantile(0.95)) if not intervals.empty else None,
+            "maximum": float(intervals.max()) if not intervals.empty else None,
+            "coefficient_of_variation": (
+                interval_std / interval_mean
+                if interval_std is not None and interval_mean not in (None, 0.0)
+                else None
+            ),
+        },
+        "channels": channels,
+    }
 
 
 def _history_features(frame: pd.DataFrame) -> pd.DataFrame:
@@ -119,7 +168,12 @@ def prepare_enclosure_telemetry(
         raw[RUN_ID].astype("string").str.strip()
         if RUN_ID in raw.columns else source_csv.stem
     )
-    raw[TIMESTAMP] = pd.to_datetime(raw[TIMESTAMP], utc=True, errors="coerce")
+    timestamp_text = raw[TIMESTAMP].astype("string").str.strip()
+    explicit_timezone = timestamp_text.map(_has_explicit_timezone).fillna(False)
+    raw[TIMESTAMP] = pd.to_datetime(
+        timestamp_text.where(explicit_timezone), utc=True, errors="coerce"
+    )
+    rows_missing_explicit_timezone = int((~explicit_timezone).sum())
     for column in REQUIRED_NUMERIC_COLUMNS:
         raw[column] = pd.to_numeric(raw[column], errors="coerce")
 
@@ -158,6 +212,7 @@ def prepare_enclosure_telemetry(
                 "status": "skipped",
                 "rows": int(len(group)),
                 "reason": "fewer than four valid telemetry samples",
+                "quality": _run_quality_summary(group),
             })
             continue
         prepared = _prepare_one_run(group)
@@ -167,6 +222,7 @@ def prepare_enclosure_telemetry(
                 "status": "skipped",
                 "rows": int(len(group)),
                 "reason": "no adjacent valid samples remained for target generation",
+                "quality": _run_quality_summary(group),
             })
             continue
         prepared_runs.append(prepared)
@@ -178,6 +234,7 @@ def prepare_enclosure_telemetry(
             "median_sample_interval_seconds": (
                 float(intervals.median()) if not intervals.empty else None
             ),
+            "quality": _run_quality_summary(group),
         })
     if not prepared_runs:
         raise ValueError("No enclosure runs had enough valid samples to prepare transitions")
@@ -199,11 +256,14 @@ def prepare_enclosure_telemetry(
         "source_sha256": digest,
         "raw_rows": int(raw_rows),
         "rows_rejected_for_missing_or_invalid_required_values": rejected_rows,
+        "rows_rejected_missing_explicit_timezone": rows_missing_explicit_timezone,
         "prepared_transitions": int(len(processed)),
         "independent_runs": int(processed[RUN_ID].nunique()),
+        "minimum_independent_runs_for_offline_training": 5,
+        "eligible_for_offline_training_by_run_count": int(processed[RUN_ID].nunique()) >= 5,
         "runs": run_audit,
         "schema": {
-            "timestamp": "UTC timestamp",
+            "timestamp": "ISO-8601 timestamp with explicit UTC offset or Z; naive timestamps are rejected",
             "temperature": "degrees Celsius",
             "heat_input": "watts",
             "fan_command": "percent 0–100",

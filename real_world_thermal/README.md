@@ -35,7 +35,13 @@ The public BMC/AAU datasets are not a substitute for measurements from the actua
 
     python -m real_world_thermal.enclosure_telemetry path/to/enclosure_telemetry.csv
 
-The importer validates timestamps, required sensor/actuator columns and physical field units, keeps independent `run_id` values separate, generates history-v2 features from past/current values only, and creates next-observation plus approximately 60-second temperature-delta targets. It does not train a model or send actuator commands.
+The importer validates explicitly timezone-qualified timestamps, required sensor/actuator columns and physical field units, keeps independent `run_id` values separate, audits run duration/sampling cadence/channel variation, generates history-v2 features from past/current values only, and creates next-observation plus approximately 60-second temperature-delta targets. Naive timestamps are rejected rather than assumed to be UTC. It does not train a model or send actuator commands.
+
+Run the dataset preflight before model training:
+
+    python -m real_world_thermal.enclosure_readiness path/to/enclosure_telemetry.csv
+
+The JSON/Markdown report checks the five-run requirement, within-run heat/fan-command excitation, RPM coverage, sampling-gap warnings and metadata presence. It does not certify sensor calibration, identify causal coupling, or prove physical N−1 recovery.
 
 Use the [CSV template](../templates/three_zone_enclosure_telemetry_template.csv) and follow the [enclosure telemetry hand-off guide](../docs/enclosure_telemetry_handoff.md). The [physical validation protocol](../docs/physical_validation_protocol.md) defines calibration, coupling identification, shadow-mode probing and single-fan outage tests. A measured-enclosure model and physical N−1 claim remain blocked until those actual measurements are collected and independently reviewed.
 

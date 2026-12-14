@@ -34,11 +34,21 @@ Or specify another output folder:
 python -m real_world_thermal.enclosure_telemetry path/to/enclosure_telemetry.csv --output-dir real_world_thermal/outputs/enclosure
 ```
 
-The importer rejects missing required columns, invalid timestamps, missing required numeric samples, duplicate timestamps within a run, negative heat input/RPM and fan commands outside 0–100%. It keeps each `run_id` isolated, then creates one-step and approximately 60-second temperature-delta labels plus history-v2 features using past/current observations only.
+The importer rejects missing required columns, invalid timestamps, timestamps without an explicit UTC offset or `Z`, missing required numeric samples, duplicate timestamps within a run, negative heat input/RPM and fan commands outside 0–100%. Naive timestamps are not silently interpreted as UTC. It keeps each `run_id` isolated, then creates one-step and approximately 60-second temperature-delta labels plus history-v2 features using past/current observations only.
 
 Outputs:
 - `enclosure_temperature_transitions.csv` — prepared transition rows;
 - `enclosure_preparation_audit.json` — source SHA-256, row/run counts, excluded rows, sample intervals and evidence limitations.
+
+## Run a data-readiness preflight
+
+Before fitting models, run:
+
+```bash
+python -m real_world_thermal.enclosure_readiness path/to/enclosure_telemetry.csv
+```
+
+The preflight writes a JSON and Markdown report with independent-run counts, within-run heat/fan-command variation, RPM coverage and sampling-gap warnings. It distinguishes variation observed in the logs from proof of isolated experiments. It also keeps calibration, thermal-coupling, fan-response and N−1 status explicitly unverified. A dataset with five runs is only eligible by run count; this is not a physical acceptance result.
 
 ## Train a measured-enclosure baseline
 
