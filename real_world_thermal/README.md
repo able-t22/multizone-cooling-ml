@@ -10,7 +10,8 @@ This is a separate research pipeline. It does not replace or modify the syntheti
 - Measurements include CPU/chipset temperatures, four fan RPM signals, inlet/outlet temperatures, PSU fan speed, PSU inlet temperature and PSU power.
 - File-level experiment metadata describes fan mode, governor and workload.
 - The importer understands the InfluxDB CSV export format, filters BMC rows and treats each source file as an independent run.
-- The downloader derives the file manifest from the pinned README Dataset Inventory table and downloads raw URLs pinned to the same commit; it does not depend on the unauthenticated GitHub Contents API listing endpoint.
+- The downloader uses the committed `bmc_file_manifest.json`, generated from the pinned upstream Git tree and containing all 124 CSV filenames, Git blob SHAs and byte sizes. Each download/cache hit is SHA- and size-verified against that manifest; no runtime GitHub Contents API listing is needed.
+- The upstream README inventory is retained only for fan-mode/workload metadata. At the pinned source revision it contains two stale names and omits two files present in the actual `data/` tree; the mismatch is recorded in acquisition provenance.
 - The upstream repository includes an MIT license; retain attribution and verify the upstream terms when redistributing derived data.
 
 Important scope: CPU and chipset sensors are four measured server-component locations. They are not the same as three independent zones in the proposed enclosure. Results are labelled as a measured-server benchmark and must not be presented as validation of the patent's exact three-zone geometry.
