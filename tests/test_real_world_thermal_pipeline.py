@@ -67,15 +67,18 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
     from real_world_thermal.pipeline import prepare_aau_dataset
 
     path = tmp_path / "BaselineTest_25percent.csv"
-    path.write_text(
-        "Time;Inlet Temp. Avg.\\N{NO-BREAK SPACE};Outlet Temp. Avg.;Cooling Supply Avg.;Cooling Return Avg.;PIT;PDC\\n"
-        "2025-01-01 00:00:00;24.0;30.0;18.0;25.0;10.0;15.0\\n"
-        "2025-01-01 00:01:00;24.2;30.2;18.0;25.1;10.2;15.2\\n"
-        "2025-01-01 00:02:00;24.4;30.3;18.1;25.2;10.3;15.3\\n"
-        "2025-01-01 00:03:00;24.5;30.4;18.1;25.2;10.4;15.4\\n",
-        encoding="utf-8",
-    )
+    header = ";".join([
+        "Time", "Inlet Temp. Avg." + chr(160), "Outlet Temp. Avg.",
+        "Cooling Supply Avg.", "Cooling Return Avg.", "PIT", "PDC",
+    ])
+    rows = [
+        "2025-01-01 00:00:00;24.0;30.0;18.0;25.0;10.0;15.0",
+        "2025-01-01 00:01:00;24.2;30.2;18.0;25.1;10.2;15.2",
+        "2025-01-01 00:02:00;24.4;30.3;18.1;25.2;10.3;15.3",
+        "2025-01-01 00:03:00;24.5;30.4;18.1;25.2;10.4;15.4",
+    ]
+    path.write_text("\\n".join([header] + rows) + "\\n", encoding="utf-8")
     processed, metadata = prepare_aau_dataset(tmp_path, tmp_path / "processed")
     assert len(processed) == 3
     assert metadata["independent_runs"] == 1
-    assert processed.iloc[0]["target_delta_inlet_temperature"] == 0.2
+    assert abs(processed.iloc[0]["target_delta_inlet_temperature"] - 0.2) < 1e-9
