@@ -45,11 +45,11 @@ Outputs:
 After collecting at least five independent, calibrated runs with sufficient samples, run:
 
 ```bash
-python -m real_world_thermal.enclosure_pipeline path/to/enclosure_telemetry.csv
+python -m real_world_thermal.enclosure_pipeline path/to/enclosure_telemetry.csv --seeds 42 7 21 84 123
 ```
 
-Use `--output-dir` to choose an output folder. The training pipeline evaluates the next-observation and (when enough 60-second labels exist) approximately 60-second targets with run-disjoint GroupKFold model selection. Zero-change persistence competes against Ridge, ExtraTrees, Random Forest and gradient boosting during grouped CV. The saved report includes held-out errors, persistence comparison, candidate CV results and a model bundle.
+Use `--output-dir` to choose an output folder. The training pipeline evaluates the next-observation and (when enough 60-second labels exist) approximately 60-second targets over five run-disjoint seeds. Each seed uses GroupShuffleSplit for its held-out runs and GroupKFold for model selection on training runs only. Zero-change persistence competes against Ridge, ExtraTrees, Random Forest and gradient boosting during grouped CV. Each seed retains its own metrics, report and model bundle; aggregate reports include mean and standard deviation, model-selection counts and the number of splits beating persistence.
 
-A single 80:20 grouped holdout is an initial baseline, not sufficient acceptance for control. Before MPC integration, repeat across several independent split seeds, evaluate unseen operating conditions, calibrate multi-step uncertainty on physical runs, and complete the independent safety protocol.
+The five seeded 80:20 grouped holdouts are still an initial offline baseline, not sufficient acceptance for control. Before MPC integration, evaluate additional unseen operating conditions, calibrate multi-step uncertainty on independent physical runs, and complete the independent safety protocol.
 
 This prepares actual enclosure telemetry for subsequent model training. It does **not** verify calibration, write to actuators, or validate safety. The three-zone CSV must be collected, calibrated and reviewed before the measured-enclosure model can be considered for controller integration.
