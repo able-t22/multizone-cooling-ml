@@ -7,6 +7,7 @@ from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
     _normalise_bmc_sensor_scales, add_future_horizon_targets,
     BMC_COLLECTOR_PATH, BMC_COLLECTOR_BLOB_SHA, BMC_SCALE_TRANSFORM,
+    BMC_FILE_MANIFEST_PATH, BMC_COMMIT,
 )
 from real_world_thermal.feature_ablation import (
     canonical_workload_family, canonical_fan_family,
@@ -184,41 +185,68 @@ def test_workload_and_fan_family_normalization_preserves_broad_groups():
 
 
 
-def test_bmc_downloader_uses_pinned_readme_manifest_and_audits_missing_files(tmp_path: Path, monkeypatch):
+def test_checked_in_bmc_tree_manifest_contains_all_pinned_csv_files():
     import json
-    import requests
+
+    manifest = json.loads(BMC_FILE_MANIFEST_PATH.read_text(encoding="utf-8"))
+    names = {entry["name"] for entry in manifest["files"]}
+    assert manifest["source_commit"] == BMC_COMMIT
+    assert manifest["file_count"] == 124
+    assert len(names) == 124
+    assert "202410282006.csv" in names
+    assert "202410282212.csv" in names
+    assert "202410241952.csv" not in names
+    assert "202411010058.csv" not in names
+
+
+def test_bmc_downloader_uses_tree_manifest_and_verifies_git_blob_sha(tmp_path: Path, monkeypatch):
+    import hashlib
+    import json
     from types import SimpleNamespace
     import real_world_thermal.pipeline as pipeline
 
+    payload = b"example-export"
+    blob_sha = hashlib.sha1(
+        f"blob {len(payload)}\\0".encode("ascii") + payload
+    ).hexdigest()
     readme = """## Dataset Inventory
 | File Name | Fan Mode | Method(Linux Governor) | Workload Description |
 |---|---|---|---|
 | 202301010000.csv | PWM 30/255 | performance | Idle |
-| 202301010001.csv | PID 35 | performance | Idle |
 """
+    manifest_path = tmp_path / "bmc_file_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "source_repository": f"https://github.com/{pipeline.BMC_REPO}",
+        "source_commit": pipeline.BMC_COMMIT,
+        "manifest_source": "unit-test pinned tree listing",
+        "readme_inventory_count": 1,
+        "readme_entries_not_in_tree": [],
+        "tree_entries_missing_readme_metadata": [],
+        "file_count": 1,
+        "files": [{
+            "name": "202301010000.csv",
+            "git_blob_sha": blob_sha,
+            "size_bytes": len(payload),
+        }],
+    }), encoding="utf-8")
 
     def fake_get(url: str, **kwargs):
         if url == pipeline.BMC_README:
             return SimpleNamespace(text=readme)
         if url.endswith("/202301010000.csv"):
-            return SimpleNamespace(content=b"example-export")
-        if url.endswith("/202301010001.csv"):
-            response = requests.Response()
-            response.status_code = 404
-            response.url = url
-            raise requests.HTTPError("not found", response=response)
+            return SimpleNamespace(content=payload)
         raise AssertionError(f"Unexpected URL requested: {url}")
 
-    monkeypatch.setattr(pipeline, "RAW", tmp_path)
+    monkeypatch.setattr(pipeline, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(pipeline, "BMC_FILE_MANIFEST_PATH", manifest_path)
     monkeypatch.setattr(pipeline, "_get", fake_get)
 
     target, provenance = pipeline.download_bmc_dataset()
     metadata = json.loads((target / "upstream_inventory.json").read_text(encoding="utf-8"))
 
-    assert (target / "202301010000.csv").read_bytes() == b"example-export"
-    assert not (target / "202301010001.csv").exists()
+    assert (target / "202301010000.csv").read_bytes() == payload
     assert metadata["files"] == ["202301010000.csv"]
-    assert metadata["files_missing_from_pinned_commit"] == ["202301010001.csv"]
+    assert metadata["readme_inventory"]["202301010000.csv"]["fan_mode"] == "PWM 30/255"
+    assert metadata["file_sha_and_size_verified"] is True
     assert provenance["files_available_at_pinned_commit"] == 1
-    assert provenance["files_missing_from_pinned_commit"] == ["202301010001.csv"]
     assert provenance["github_contents_api_used"] is False
