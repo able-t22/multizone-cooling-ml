@@ -463,12 +463,12 @@ with measured_tab:
                             st.markdown("**Grouped cross-validation candidate comparison**")
                             st.dataframe(pd.DataFrame(cv_rows), use_container_width=True, hide_index=True)
 
+            elif "horizons_seconds" in document and "results" in document:
+                with st.expander(f"Multi-horizon summary: {filename}"):
+                    st.dataframe(pd.DataFrame(document.get("results", [])), use_container_width=True, hide_index=True)
             elif "results" in document and "seeds" in document:
                 with st.expander(f"Feature-ablation summary: {filename}"):
                     st.caption("Fixed-estimator feature sensitivity; this is not model selection.")
-                    st.dataframe(pd.DataFrame(document.get("results", [])), use_container_width=True, hide_index=True)
-            elif "horizons_seconds" in document and "results" in document:
-                with st.expander(f"Multi-horizon summary: {filename}"):
                     st.dataframe(pd.DataFrame(document.get("results", [])), use_container_width=True, hide_index=True)
             else:
                 st.warning(f"{filename}: unrecognized measured-data JSON structure.")

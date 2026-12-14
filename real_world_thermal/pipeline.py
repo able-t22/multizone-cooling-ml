@@ -1009,7 +1009,7 @@ def build_candidates(seed: int = 42) -> dict[str, Any]:
         "ridge_alpha_0.1": Ridge(alpha=0.1),
         "ridge_alpha_1.0": Ridge(alpha=1.0),
         "ridge_alpha_10.0": Ridge(alpha=10.0),
-        "extra_trees_leaf2": ExtraTreesRegressor(
+        "extra_trees": ExtraTreesRegressor(
             n_estimators=180, min_samples_leaf=2, max_features=0.9,
             n_jobs=-1, random_state=seed,
         ),
@@ -1017,7 +1017,7 @@ def build_candidates(seed: int = 42) -> dict[str, Any]:
             n_estimators=180, min_samples_leaf=8, max_features=0.9,
             n_jobs=-1, random_state=seed,
         ),
-        "random_forest_leaf2": RandomForestRegressor(
+        "random_forest": RandomForestRegressor(
             n_estimators=160, min_samples_leaf=2, max_features=0.9,
             n_jobs=-1, random_state=seed,
         ),
