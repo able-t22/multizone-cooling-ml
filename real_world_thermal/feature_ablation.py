@@ -93,8 +93,8 @@ def _fit_predict(
     targets: list[str],
     numeric_features: list[str],
     categorical_features: list[str],
-) -> tuple[np.ndarray, np.ndarray]:
-    """Fit only on the training runs; imputation/scaling are fit inside pipeline."""
+) -> tuple[np.ndarray, np.ndarray, pd.DataFrame, pd.DataFrame]:
+    """Fit only on training runs and return metadata aligned to scored rows."""
     numeric = [
         column for column in numeric_features
         if column in train.columns
@@ -115,15 +115,22 @@ def _fit_predict(
     y_test = test[targets].apply(pd.to_numeric, errors="coerce").to_numpy(float)
     valid_train = np.isfinite(y_train).all(axis=1)
     valid_test = np.isfinite(y_test).all(axis=1)
-    if not valid_train.all() or not valid_test.all():
-        train = train.loc[valid_train].reset_index(drop=True)
-        test = test.loc[valid_test].reset_index(drop=True)
-        y_train, y_test = y_train[valid_train], y_test[valid_test]
-    model.fit(train[feature_columns], y_train)
-    prediction = np.asarray(model.predict(test[feature_columns]), dtype=float)
+    if not valid_train.any():
+        raise ValueError("No training rows have complete finite targets")
+    if not valid_test.any():
+        raise ValueError("No test rows have complete finite targets")
+
+    # Keep metadata aligned with the exact rows that are fitted/scored. This is
+    # important for per-run diagnostics when some target rows are incomplete.
+    scored_train = train.loc[valid_train].reset_index(drop=True)
+    scored_test = test.loc[valid_test].reset_index(drop=True)
+    y_train, y_test = y_train[valid_train], y_test[valid_test]
+
+    model.fit(scored_train[feature_columns], y_train)
+    prediction = np.asarray(model.predict(scored_test[feature_columns]), dtype=float)
     if prediction.ndim == 1:
         prediction = prediction.reshape(-1, 1)
-    return y_test, prediction
+    return y_test, prediction, scored_train, scored_test
 
 
 def _evaluate_pair(
@@ -152,7 +159,9 @@ def _evaluate_pair(
         ("history_v1", base_numeric + history_features),
         ("history_v2", base_numeric + history_features + extended_history_features),
     ):
-        y_true, prediction = _fit_predict(train, test, targets, numeric, categorical)
+        y_true, prediction, scored_train, scored_test = _fit_predict(
+            train, test, targets, numeric, categorical
+        )
         zero = np.zeros_like(y_true)
         scored = _metrics(y_true, prediction)
         persistence = _metrics(y_true, zero)
@@ -171,16 +180,16 @@ def _evaluate_pair(
             "persistence_mae": persistence["mae"],
             "persistence_rmse": persistence["rmse"],
             "improvement_vs_persistence_pct": improvement,
-            "train_runs": int(train["run_id"].nunique()),
-            "test_runs": int(test["run_id"].nunique()),
-            "train_rows": int(len(train)),
-            "test_rows": int(len(test)),
+            "train_runs": int(scored_train["run_id"].nunique()),
+            "test_runs": int(scored_test["run_id"].nunique()),
+            "train_rows": int(len(scored_train)),
+            "test_rows": int(len(scored_test)),
             "run_overlap": len(overlap),
         })
 
         # Per-run scores are important because large runs must not hide a
         # complete failure on a small workload or control mode.
-        run_ids = test["run_id"].astype(str).to_numpy()
+        run_ids = scored_test["run_id"].astype(str).to_numpy()
         abs_error = np.abs(y_true - prediction)
         abs_persistence = np.abs(y_true)
         for run_id in sorted(set(run_ids)):
@@ -199,8 +208,8 @@ def _evaluate_pair(
                 "persistence_mae": float(abs_persistence[positions].mean()),
             }
             for field in ("workload_label", "fan_mode", "governor"):
-                if field in test.columns:
-                    values = test.loc[test["run_id"].astype(str) == run_id, field].dropna()
+                if field in scored_test.columns:
+                    values = scored_test.loc[scored_test["run_id"].astype(str) == run_id, field].dropna()
                     run_record[field] = str(values.iloc[0]) if len(values) else "unknown"
             run_records.append(run_record)
     return records, run_records
