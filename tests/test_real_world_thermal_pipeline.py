@@ -290,3 +290,103 @@ def test_ablation_prediction_keeps_test_metadata_aligned_after_target_filtering(
     assert len(y_true) == len(prediction) == 2
     assert scored_train["run_id"].tolist() == ["train-a", "train-b", "train-c"]
     assert scored_test["run_id"].tolist() == ["heldout-a", "heldout-b"]
+
+
+def _make_test_aau_tar() -> bytes:
+    import io
+    import tarfile
+
+    csv_data = (
+        "Time;Inlet Temp Avg;Outlet Avg Temp;Cooling Supply Average;"
+        "Cooling Return Average;P_IT;P_DC\\n"
+        "0;24.0;30.0;18.0;25.0;10.0;15.0\\n"
+        "60;24.2;30.2;18.0;25.1;10.2;15.2\\n"
+        "120;24.4;30.3;18.1;25.2;10.3;15.3\\n"
+        "180;24.5;30.4;18.1;25.2;10.4;15.4\\n"
+    ).encode("utf-8")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+        member = tarfile.TarInfo("BaselineTest_25percent.csv")
+        member.size = len(csv_data)
+        archive.addfile(member, io.BytesIO(csv_data))
+    return buffer.getvalue()
+
+
+def test_aau_download_uses_pinned_checksum_fallback_when_zenodo_api_is_unavailable(
+    tmp_path: Path, monkeypatch,
+):
+    import hashlib
+    from types import SimpleNamespace
+    import real_world_thermal.pipeline as pipeline
+
+    payload = _make_test_aau_tar()
+    expected_md5 = hashlib.md5(payload).hexdigest()
+    download_url = "https://example.test/AAU.tar.xz"
+
+    monkeypatch.setattr(pipeline, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(pipeline, "AAU_ARCHIVE_MD5", expected_md5)
+    monkeypatch.setattr(pipeline, "AAU_ARCHIVE_URLS", (download_url,))
+
+    target = tmp_path / "raw" / "aau_field"
+    target.mkdir(parents=True)
+    # A corrupt cache must not be trusted just because the file exists.
+    (target / "AAU.tar.xz").write_bytes(b"corrupt-cache")
+
+    calls = []
+
+    def fake_get(url: str, **kwargs):
+        calls.append(url)
+        if url == pipeline.AAU_RECORD_URL:
+            raise RuntimeError("504 Gateway Timeout")
+        if url == download_url:
+            return SimpleNamespace(content=payload)
+        raise AssertionError(f"Unexpected URL requested: {url}")
+
+    monkeypatch.setattr(pipeline, "_get", fake_get)
+    extracted, provenance = pipeline.download_aau_dataset()
+
+    assert (extracted / "BaselineTest_25percent.csv").is_file()
+    assert provenance["checksum_verified"] is True
+    assert provenance["checksum_algorithm"] == "md5"
+    assert provenance["expected_checksum"] == expected_md5
+    assert provenance["metadata_source"] == "pinned Zenodo v2 landing-page metadata fallback"
+    assert provenance["metadata_error"].startswith("RuntimeError: 504")
+    assert provenance["version"] == "v2"
+    assert provenance["cache_reused"] is False
+    assert calls == [pipeline.AAU_RECORD_URL, download_url]
+
+    # A verified cache is reused without another archive transfer.
+    calls.clear()
+
+    def metadata_only_get(url: str, **kwargs):
+        calls.append(url)
+        if url == pipeline.AAU_RECORD_URL:
+            raise RuntimeError("504 Gateway Timeout")
+        raise AssertionError("A verified cached archive should not be downloaded")
+
+    monkeypatch.setattr(pipeline, "_get", metadata_only_get)
+    _, cached_provenance = pipeline.download_aau_dataset()
+    assert cached_provenance["checksum_verified"] is True
+    assert cached_provenance["cache_reused"] is True
+    assert calls == [pipeline.AAU_RECORD_URL]
+
+
+def test_aau_download_rejects_archive_with_wrong_checksum(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+    import real_world_thermal.pipeline as pipeline
+
+    payload = _make_test_aau_tar()
+    monkeypatch.setattr(pipeline, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(pipeline, "AAU_ARCHIVE_MD5", "0" * 32)
+    monkeypatch.setattr(pipeline, "AAU_ARCHIVE_URLS", ("https://example.test/AAU.tar.xz",))
+
+    def fake_get(url: str, **kwargs):
+        if url == pipeline.AAU_RECORD_URL:
+            raise RuntimeError("504 Gateway Timeout")
+        return SimpleNamespace(content=payload)
+
+    monkeypatch.setattr(pipeline, "_get", fake_get)
+    import pytest
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        pipeline.download_aau_dataset()
+    assert not (tmp_path / "raw" / "aau_field" / "AAU.tar.xz").exists()
