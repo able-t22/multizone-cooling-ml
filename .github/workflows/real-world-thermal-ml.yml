@@ -59,7 +59,7 @@ jobs:
           preparation = bmc.get("preparation", {})
           assert preparation.get("source_files_seen") == 124, preparation
           assert preparation.get("files_included") == 124, preparation
-          assert preparation.get("files_skipped_or_failed") == 0, preparation
+          assert preparation.get("files_skipped") == [], preparation
           manifest = json.loads(Path("real_world_thermal/bmc_file_manifest.json").read_text())
           assert manifest.get("file_count") == 124
           assert bmc.get("provenance", {}).get("manifest_file_count") == 124
