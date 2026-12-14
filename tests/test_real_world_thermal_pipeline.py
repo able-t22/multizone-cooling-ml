@@ -207,7 +207,7 @@ def test_bmc_downloader_uses_tree_manifest_and_verifies_git_blob_sha(tmp_path: P
 
     payload = b"example-export"
     blob_sha = hashlib.sha1(
-        f"blob {len(payload)}\\0".encode("ascii") + payload
+        f"blob {len(payload)}\0".encode("ascii") + payload
     ).hexdigest()
     readme = """## Dataset Inventory
 | File Name | Fan Mode | Method(Linux Governor) | Workload Description |
