@@ -102,6 +102,19 @@ The five-seed final evaluation currently documented in [the interpretation repor
 
 These are simulator-specific results. The fan-energy value is a proxy, not measured electrical energy. The MPC assumes constant workload over its prediction horizon and uses a heuristic uncertainty margin; the finite candidate set is not a globally optimal continuous controller.
 
+## Separate measured-data research extension
+
+The branch `research/real-world-thermal-ml` contains a separate pipeline for two measured-data sources. It does not merge measured rows into the synthetic simulator benchmark.
+
+- BMC: 124 pinned, checksum-verified source CSV files from a dual-socket server, producing four component-temperature targets and four fan-RPM measurements.
+- AAU: separate server-room field measurements of inlet/outlet temperatures, cooling supply/return and power; no per-fan RPM signal.
+- Run-wise holdouts, Ridge/ExtraTrees/Random Forest/HistGradientBoosting model comparisons, RLS benchmarks, persistence baselines, history-feature ablations, workload/fan-family holdouts and multi-horizon analysis.
+- Output manifests, training reports, prediction diagnostics, per-run metrics and reproducible GitHub Actions artifacts.
+
+The current measured-data study is not ready for autonomous control: the BMC one-step model does not beat zero-change persistence on held-out MAE, and the fixed-estimator feature ablation loses to persistence for unseen fan families and most unseen workload families. The approximately 60-second task is more promising on the sampled random run splits, but it is not consistently better on every split and does not validate transfer to the intended enclosure.
+
+Run instructions and evidence limits are in [the measured-data pipeline guide](real_world_thermal/README.md). Physical acceptance tests are specified in [the hardware validation protocol](docs/physical_validation_protocol.md).
+
 ## Scope and limitations
 
 - The simulator is a development plant, not a validated representation of a particular physical cooling installation.
