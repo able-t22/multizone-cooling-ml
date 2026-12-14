@@ -67,6 +67,16 @@ def test_bmc_run_filters_non_bmc_rows_and_aligns_next_sample(tmp_path: Path):
     assert run.iloc[0]['FAN1_lag1'] == 1500
     assert run.iloc[0]['previous_delta_Cpu1_Temp'] == 1.0
     assert run.iloc[0]['previous_interval_seconds'] == 60.0
+    assert abs(run.iloc[0]['previous_slope_Cpu1_Temp'] - (1.0 / 60.0)) < 1e-12
+    assert run.iloc[0]['previous_delta_FAN1'] == 1.0
+    assert abs(run.iloc[0]['previous_slope_FAN1'] - (1.0 / 60.0)) < 1e-12
+    assert pd.isna(run.iloc[0]['previous_two_step_interval_seconds'])
+    assert pd.isna(run.iloc[0]['previous_two_step_delta_Cpu1_Temp'])
+    assert run.iloc[1]['previous_two_step_interval_seconds'] == 120.0
+    assert run.iloc[1]['previous_two_step_delta_Cpu1_Temp'] == 2.0
+    assert abs(run.iloc[1]['previous_two_step_slope_Cpu1_Temp'] - (2.0 / 120.0)) < 1e-12
+    assert run.iloc[1]['previous_two_step_delta_FAN1'] == 2.0
+    assert run.iloc[1]['previous_two_step_interval_seconds'] > 0
     assert run.iloc[0]['source_export_Cpu1_Temp'] == 41
     assert run.iloc[0]['Cpu1_Temp'] == 41
     unit_audit = __import__('json').loads(run.iloc[0]['unit_normalization_json'])
@@ -100,6 +110,11 @@ def test_aau_preparation_detects_delimiter_and_normalizes_headers(tmp_path: Path
     assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
     assert abs(processed.iloc[1]["previous_delta_Inlet Temp. Avg."] - 0.2) < 1e-9
     assert processed.iloc[1]["previous_interval_seconds"] == 60.0
+    assert abs(processed.iloc[1]["previous_slope_Inlet Temp. Avg."] - (0.2 / 60.0)) < 1e-12
+    assert pd.isna(processed.iloc[1]["previous_two_step_interval_seconds"])
+    assert processed.iloc[2]["previous_two_step_interval_seconds"] == 120.0
+    assert abs(processed.iloc[2]["previous_two_step_delta_Inlet Temp. Avg."] - 0.4) < 1e-9
+    assert abs(processed.iloc[2]["previous_two_step_slope_Inlet Temp. Avg."] - (0.4 / 120.0)) < 1e-12
 
 
 def test_bmc_sensor_scale_normalization_is_recorded_and_converts_units():
@@ -171,6 +186,10 @@ def test_aau_numeric_time_is_interpreted_as_elapsed_seconds(tmp_path: Path):
     assert pd.isna(processed.iloc[0]["previous_delta_Inlet Temp. Avg."])
     assert processed.iloc[1]["previous_interval_seconds"] == 2.0
     assert abs(processed.iloc[1]["previous_delta_Inlet Temp. Avg."] - 0.2) < 1e-9
+    assert abs(processed.iloc[1]["previous_slope_Inlet Temp. Avg."] - 0.1) < 1e-12
+    assert processed.iloc[2]["previous_two_step_interval_seconds"] == 4.0
+    assert abs(processed.iloc[2]["previous_two_step_delta_Inlet Temp. Avg."] - 0.4) < 1e-9
+    assert abs(processed.iloc[2]["previous_two_step_slope_Inlet Temp. Avg."] - 0.1) < 1e-12
 
 
 
