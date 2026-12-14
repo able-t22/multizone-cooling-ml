@@ -969,6 +969,11 @@ def run_grouped_benchmark(
                     run_model.partial_fit(x_one, y_test[pos:pos+1])
             results["rls_frozen_test"] = rls_frozen_metrics
             results["rls_prequential_test"] = _metric_bundle(y_test, online_predictions, target_cols)
+            results["rls_parameters"] = {
+                "forgetting_factor": rls_forgetting_factor,
+                "delta": rls_delta,
+                "evaluation": "training-only initialization; held-out runs reset independently; predict-then-update prequential scoring",
+            }
             joblib.dump({
                 "preprocessor": rls_preprocessor,
                 "rls_state": initial_state,
@@ -1015,6 +1020,12 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         f"- Independent runs: {metrics.get('independent_runs', 'n/a')}",
         f"- Selected model: {metrics.get('selected_model', 'n/a')}",
         f"- Group overlap between train and test: {metrics.get('run_overlap', [])}",
+        *(
+            [
+                f"- Requested prediction horizon: approximately {metrics['preparation']['target_horizon_requested_seconds']:.0f} seconds",
+                f"- Actual horizon range/median: {metrics['preparation']['actual_horizon_min_seconds']:.1f} / {metrics['preparation']['actual_horizon_median_seconds']:.1f} / {metrics['preparation']['actual_horizon_max_seconds']:.1f} seconds",
+            ] if metrics.get("preparation", {}).get("target_horizon_requested_seconds") is not None else []
+        ),
         f"- Train-fit MAE: {metrics.get('train_fit', {}).get('mae', float('nan')):.6f} °C/transition",
         f"- Best grouped-CV MAE: {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_mean', float('nan')):.6f} ± {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_std', float('nan')):.6f} °C/transition",
         "",
@@ -1046,8 +1057,9 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
     if "rls_frozen_test" in metrics:
         lines += [
             "", "## Online RLS comparison", "",
-            f"- Frozen RLS test MAE: {metrics['rls_frozen_test']['mae']:.6f}",
-            f"- Prequential RLS test MAE: {metrics['rls_prequential_test']['mae']:.6f}",
+            f"- Frozen RLS test MAE: {metrics['rls_frozen_test']['mae']:.6f} °C per target transition",
+            f"- Prequential RLS test MAE: {metrics['rls_prequential_test']['mae']:.6f} °C per target transition",
+            f"- Forgetting factor: {metrics.get('rls_parameters', {}).get('forgetting_factor', 'see saved model')}",
             "- Prequential evaluation predicts before updating from each observed test target; each test run resets to the training-only RLS state.",
         ]
     lines += [
