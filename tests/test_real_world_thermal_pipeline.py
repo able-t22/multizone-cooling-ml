@@ -555,3 +555,73 @@ def test_enclosure_multi_seed_aggregation_reports_variability_and_persistence_wi
     assert abs(aggregate["selected_model"]["mae_mean"] - (0.10 + 0.13 + 0.11) / 3) < 1e-12
     assert aggregate["selected_model"]["mae_std"] > 0
     assert aggregate["persistence"]["mae_mean"] == 0.12
+
+
+def test_enclosure_pipeline_orchestrates_five_seeds_for_both_horizons(tmp_path: Path, monkeypatch):
+    import real_world_thermal.enclosure_pipeline as enclosure_pipeline
+    from real_world_thermal.enclosure_telemetry import ZONES
+
+    run_ids = ["run-a", "run-b", "run-c", "run-d", "run-e"]
+    frame_data = {"run_id": run_ids}
+    for zone in ZONES:
+        frame_data[f"target_delta_{zone}"] = [0.1, 0.2, 0.1, -0.1, 0.0]
+        frame_data[f"target_delta_60s_{zone}"] = [0.4, 0.3, 0.2, -0.1, 0.0]
+    fake_frame = pd.DataFrame(frame_data)
+    calls = []
+
+    def fake_prepare(source_csv, *, output_dir):
+        return fake_frame.copy(), {"source_sha256": "test-sha256", "independent_runs": 5}
+
+    def fake_benchmark(frame, **kwargs):
+        calls.append((kwargs["dataset_name"], kwargs["seed"]))
+        return {
+            "selected_model": "ridge_alpha_1.0",
+            "independent_runs": 5,
+            "train_runs": run_ids[:4],
+            "test_runs": run_ids[4:],
+            "run_overlap": [],
+            "heldout_test": {
+                "mae": 0.10 + kwargs["seed"] / 100000.0,
+                "rmse": 0.14,
+                "r2_uniform_average": 0.4,
+            },
+            "persistence_baseline": {
+                "mae": 0.12,
+                "rmse": 0.16,
+                "r2_uniform_average": 0.2,
+            },
+            "heldout_mae_improvement_vs_persistence_percent": 10.0,
+            "cv": [{
+                "model": "ridge_alpha_1.0",
+                "cv_mae_mean": 0.11,
+                "cv_mae_std": 0.01,
+            }],
+        }
+
+    monkeypatch.setattr(
+        enclosure_pipeline, "prepare_enclosure_telemetry", fake_prepare,
+    )
+    monkeypatch.setattr(
+        enclosure_pipeline, "run_grouped_benchmark", fake_benchmark,
+    )
+    output_dir = tmp_path / "enclosure-results"
+
+    result = enclosure_pipeline.run_enclosure_pipeline(
+        tmp_path / "source.csv",
+        output_dir=output_dir,
+        seeds=[42, 7, 21, 84, 123],
+    )
+
+    assert len(calls) == 10
+    assert {seed for name, seed in calls} == {42, 7, 21, 84, 123}
+    assert sum("~60-second" in name for name, _ in calls) == 5
+    assert result["one_step"]["aggregate"]["evaluations"] == 5
+    assert result["horizon_60s"]["aggregate"]["evaluations"] == 5
+    assert result["one_step"]["aggregate"]["all_splits_run_disjoint"] is True
+    assert result["control_ready"] is False
+    for seed in [42, 7, 21, 84, 123]:
+        assert (output_dir / "one_step" / f"seed_{seed}" / "metrics.json").is_file()
+        assert (output_dir / "horizon_60s" / f"seed_{seed}" / "report.md").is_file()
+    assert (output_dir / "one_step" / "summary.json").is_file()
+    assert (output_dir / "horizon_60s" / "report.md").is_file()
+    assert (output_dir / "summary.json").is_file()
