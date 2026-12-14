@@ -7,7 +7,7 @@ from real_world_thermal.pipeline import (
     parse_bmc_inventory, prepare_bmc_run, _workload_vm_count, _fan_mode_value,
     _normalise_bmc_sensor_scales, add_future_horizon_targets,
     BMC_COLLECTOR_PATH, BMC_COLLECTOR_BLOB_SHA, BMC_SCALE_TRANSFORM,
-    BMC_FILE_MANIFEST_PATH, BMC_COMMIT, ZeroChangePersistence, build_candidates,
+    BMC_FILE_MANIFEST_PATH, BMC_COMMIT, ZeroChangePersistence, build_candidates, diagnose_generalization,
 )
 from real_world_thermal.feature_ablation import (
     canonical_workload_family, canonical_fan_family, _fit_predict,
@@ -627,3 +627,44 @@ def test_enclosure_pipeline_orchestrates_five_seeds_for_both_horizons(tmp_path: 
     assert (output_dir / "one_step" / "summary.json").is_file()
     assert (output_dir / "horizon_60s" / "report.md").is_file()
     assert (output_dir / "summary.json").is_file()
+
+
+def test_regularized_tree_candidates_are_available_for_grouped_selection():
+    candidates = build_candidates(seed=7)
+    assert "extra_trees_leaf8" in candidates
+    assert "random_forest_leaf8" in candidates
+    assert "hist_gradient_boosting_regularized" in candidates
+    assert "zero_change_persistence" in candidates
+
+
+def test_generalization_diagnosis_distinguishes_baseline_weak_fit_and_overfitting():
+    baseline = diagnose_generalization(
+        selected_model="zero_change_persistence",
+        train_mae=0.0965,
+        cv_mae=0.0965,
+        test_mae=0.0989,
+        test_r2=-0.01,
+        improvement_vs_persistence_percent=0.0,
+    )
+    assert baseline["classification"] == "baseline_dominated_weak_predictive_fit"
+
+    temporal = diagnose_generalization(
+        selected_model="hist_gradient_boosting",
+        train_mae=0.1676,
+        cv_mae=0.2260,
+        test_mae=0.2509,
+        test_r2=0.57,
+        improvement_vs_persistence_percent=24.5,
+    )
+    assert temporal["classification"] == "moderate_in_sample_fit_gap"
+    assert temporal["cv_to_test_mae_gap_percent"] < 20
+
+    aau = diagnose_generalization(
+        selected_model="extra_trees_leaf2",
+        train_mae=0.2508,
+        cv_mae=1.7471,
+        test_mae=1.9574,
+        test_r2=0.426,
+        improvement_vs_persistence_percent=17.96,
+    )
+    assert aau["classification"] == "strong_in_sample_overfit"

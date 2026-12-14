@@ -18,13 +18,22 @@ from dashboard.metrics import (
     stage15_control_rows,
     stage15_model_rows,
 )
+from dashboard.real_world import (
+    build_real_world_performance_rows,
+    iter_dataset_metrics,
+    measured_fan_columns,
+    measured_temperature_columns,
+    tolerance_rate_rows,
+)
 
 
 st.set_page_config(page_title="Multi-Zone Cooling Research Dashboard", layout="wide")
 st.title("Multi-Zone Cooling Research Dashboard")
 st.caption("Synthetic experiment replay and evaluation inspection · not live hardware telemetry")
 
-telemetry_tab, research_tab = st.tabs(["Telemetry replay", "Research results"])
+telemetry_tab, research_tab, measured_tab = st.tabs(
+    ["Telemetry replay", "Research results", "Measured-data lab"]
+)
 
 with telemetry_tab:
     st.subheader("Upload an experiment telemetry CSV")
@@ -361,3 +370,167 @@ with research_tab:
             st.error("Unrecognized metrics JSON structure.")
         with st.expander("Raw metrics JSON"):
             st.json(metrics)
+
+
+with measured_tab:
+    st.subheader("Public measured-data model evaluation")
+    st.caption(
+        "Read-only results from measured public datasets. These are not synthetic simulator scores "
+        "and are not measurements from the proposed three-zone enclosure."
+    )
+    st.info(
+        "BMC contains four server-component temperatures and measured fan RPM; it does not provide "
+        "a timestamped commanded-PWM history. AAU is a server-room inlet-temperature dataset and "
+        "does not contain individual fan RPM. Keep these benchmarks separate."
+    )
+
+    metrics_uploads = st.file_uploader(
+        "Upload real_world_pipeline_summary.json or individual dataset metrics.json files",
+        type=["json"],
+        accept_multiple_files=True,
+        key="measured_metrics_json",
+    )
+    if metrics_uploads:
+        documents = []
+        all_rows = []
+        for uploaded_json in metrics_uploads:
+            try:
+                document = json.load(uploaded_json)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                st.error(f"Could not read {uploaded_json.name}: {exc}")
+                continue
+            documents.append((uploaded_json.name, document))
+            all_rows.extend(build_real_world_performance_rows(document, uploaded_json.name))
+
+        if all_rows:
+            st.markdown("### Train / grouped-CV / held-out comparison")
+            st.dataframe(pd.DataFrame(all_rows), use_container_width=True, hide_index=True)
+            st.caption(
+                "MAE/RMSE are in °C per recorded target transition. R² measures explained target variation. "
+                "For regression there is no single classification-style accuracy percentage."
+            )
+
+        for filename, document in documents:
+            dataset_items = iter_dataset_metrics(document, filename)
+            if dataset_items:
+                with st.expander(f"Detailed metrics: {filename}", expanded=len(documents) == 1):
+                    for label, metrics_doc in dataset_items:
+                        st.markdown(f"#### {label}")
+                        test = metrics_doc.get("heldout_test", {})
+                        generalization = metrics_doc.get("generalization_analysis", {})
+                        diagnosis = generalization.get("fit_diagnosis", {})
+                        if not diagnosis:
+                            matching = [
+                                row for row in all_rows if row["dataset"] == label
+                            ]
+                            diagnosis_text = matching[0]["diagnosis"] if matching else "not available"
+                        else:
+                            diagnosis_text = diagnosis.get("classification", "not available")
+                        a, b, c, d = st.columns(4)
+                        a.metric("Selected model", str(metrics_doc.get("selected_model", "n/a")))
+                        b.metric("Held-out MAE", f"{test.get('mae', float('nan')):.4f} °C")
+                        c.metric("Held-out RMSE", f"{test.get('rmse', float('nan')):.4f} °C")
+                        d.metric("Held-out R²", f"{test.get('r2_uniform_average', float('nan')):.3f}")
+                        improvement = metrics_doc.get("heldout_mae_improvement_vs_persistence_percent")
+                        if improvement is not None:
+                            st.metric("MAE improvement vs zero-change persistence", f"{improvement:.2f}%")
+                        st.write(f"**Fit assessment:** {diagnosis_text}")
+                        if diagnosis.get("explanation"):
+                            st.caption(diagnosis["explanation"])
+
+                        train_mae = metrics_doc.get("train_fit", {}).get("mae")
+                        cv_rows = metrics_doc.get("cv", [])
+                        best_cv = min(
+                            (float(row.get("cv_mae_mean", float("inf"))) for row in cv_rows),
+                            default=None,
+                        )
+                        if train_mae is not None and best_cv is not None and test.get("mae") is not None:
+                            compare = pd.DataFrame([
+                                {"split": "Training fit (in-sample)", "MAE °C": train_mae},
+                                {"split": "Grouped CV (training runs)", "MAE °C": best_cv},
+                                {"split": "Held-out runs", "MAE °C": test["mae"]},
+                            ]).set_index("split")
+                            st.bar_chart(compare)
+                        tolerance_rows = tolerance_rate_rows(metrics_doc)
+                        if tolerance_rows:
+                            st.markdown("**Regression error-tolerance rates (not accuracy):**")
+                            tolerance_frame = pd.DataFrame(tolerance_rows)
+                            tolerance_frame["within tolerance (%)"] = (
+                                100 * tolerance_frame.pop("fraction_within_tolerance")
+                            )
+                            st.dataframe(tolerance_frame, use_container_width=True, hide_index=True)
+                        if cv_rows:
+                            st.markdown("**Grouped cross-validation candidate comparison**")
+                            st.dataframe(pd.DataFrame(cv_rows), use_container_width=True, hide_index=True)
+
+            elif "results" in document and "seeds" in document:
+                with st.expander(f"Feature-ablation summary: {filename}"):
+                    st.caption("Fixed-estimator feature sensitivity; this is not model selection.")
+                    st.dataframe(pd.DataFrame(document.get("results", [])), use_container_width=True, hide_index=True)
+            elif "horizons_seconds" in document and "results" in document:
+                with st.expander(f"Multi-horizon summary: {filename}"):
+                    st.dataframe(pd.DataFrame(document.get("results", [])), use_container_width=True, hide_index=True)
+            else:
+                st.warning(f"{filename}: unrecognized measured-data JSON structure.")
+
+    st.divider()
+    st.subheader("Explore processed measured telemetry")
+    csv_upload = st.file_uploader(
+        "Upload a processed BMC, AAU, or enclosure telemetry CSV",
+        type=["csv"],
+        key="measured_telemetry_csv",
+    )
+    if csv_upload is None:
+        st.caption(
+            "Upload bmc_component_temperature_transitions.csv or "
+            "aau_inlet_temperature_transitions.csv from the pipeline artifact to inspect a run."
+        )
+    else:
+        measured = pd.read_csv(csv_upload)
+        if measured.empty:
+            st.warning("The uploaded CSV contains no rows.")
+        else:
+            run_column = "run_id" if "run_id" in measured.columns else None
+            if run_column:
+                run_values = sorted(measured[run_column].dropna().astype(str).unique().tolist())
+                if run_values:
+                    selected_run = st.selectbox(
+                        "Independent experiment run",
+                        run_values,
+                        key="measured_run_selection",
+                    )
+                    measured = measured[measured[run_column].astype(str) == selected_run].copy()
+            time_column = next(
+                (column for column in ("timestamp", "timestamp_utc") if column in measured.columns),
+                None,
+            )
+            if time_column:
+                measured[time_column] = pd.to_datetime(measured[time_column], errors="coerce", utc=True)
+                measured = measured.sort_values(time_column).set_index(time_column)
+            temp_columns = measured_temperature_columns(measured.reset_index() if time_column else measured)
+            command_columns, rpm_columns = measured_fan_columns(measured.reset_index() if time_column else measured)
+
+            left, middle, right = st.columns(3)
+            left.metric("Samples in selected run", f"{len(measured):,}")
+            middle.metric("Temperature channels", len(temp_columns))
+            right.metric("Measured fan RPM channels", len(rpm_columns))
+
+            selected_temps = st.multiselect(
+                "Temperature channels",
+                temp_columns,
+                default=temp_columns,
+                key="measured_temperature_selection",
+            )
+            if selected_temps:
+                st.line_chart(measured[selected_temps])
+            if command_columns:
+                st.markdown("**Fan command (%)**")
+                st.line_chart(measured[command_columns])
+            if rpm_columns:
+                st.markdown("**Measured fan speed (RPM)**")
+                st.line_chart(measured[rpm_columns])
+            if not command_columns and rpm_columns:
+                st.caption(
+                    "This dataset records fan RPM but does not include timestamp-aligned fan commands."
+                )
+            st.dataframe(measured.reset_index() if time_column else measured, use_container_width=True)

@@ -995,26 +995,115 @@ class ZeroChangePersistence(BaseEstimator, RegressorMixin):
 
 
 def build_candidates(seed: int = 42) -> dict[str, Any]:
+    """Build a compact candidate set with explicit regularisation alternatives.
+
+    The higher-leaf-size tree variants are included to reduce the severe
+    train/test optimism observed on small run-grouped field datasets. Model
+    choice is still made only by GroupKFold on training runs.
+    """
+    HistGradientBoostingRegressor = __import__(
+        "sklearn.ensemble", fromlist=["HistGradientBoostingRegressor"]
+    ).HistGradientBoostingRegressor
     return {
         "zero_change_persistence": ZeroChangePersistence(),
         "ridge_alpha_0.1": Ridge(alpha=0.1),
         "ridge_alpha_1.0": Ridge(alpha=1.0),
         "ridge_alpha_10.0": Ridge(alpha=10.0),
-        "extra_trees": ExtraTreesRegressor(
+        "extra_trees_leaf2": ExtraTreesRegressor(
             n_estimators=180, min_samples_leaf=2, max_features=0.9,
             n_jobs=-1, random_state=seed,
         ),
-        "random_forest": RandomForestRegressor(
+        "extra_trees_leaf8": ExtraTreesRegressor(
+            n_estimators=180, min_samples_leaf=8, max_features=0.9,
+            n_jobs=-1, random_state=seed,
+        ),
+        "random_forest_leaf2": RandomForestRegressor(
             n_estimators=160, min_samples_leaf=2, max_features=0.9,
             n_jobs=-1, random_state=seed,
         ),
+        "random_forest_leaf8": RandomForestRegressor(
+            n_estimators=160, min_samples_leaf=8, max_features=0.9,
+            n_jobs=-1, random_state=seed,
+        ),
         "hist_gradient_boosting": MultiOutputRegressor(
-            # HistGradientBoosting is trained one output at a time.
-            __import__("sklearn.ensemble", fromlist=["HistGradientBoostingRegressor"]).HistGradientBoostingRegressor(
+            HistGradientBoostingRegressor(
                 max_iter=100, max_leaf_nodes=15, l2_regularization=1.0,
                 random_state=seed,
             )
         ),
+        "hist_gradient_boosting_regularized": MultiOutputRegressor(
+            HistGradientBoostingRegressor(
+                max_iter=100, max_leaf_nodes=7, min_samples_leaf=30,
+                l2_regularization=5.0, random_state=seed,
+            )
+        ),
+    }
+
+
+def diagnose_generalization(
+    *,
+    selected_model: str,
+    train_mae: float,
+    cv_mae: float,
+    test_mae: float,
+    test_r2: float,
+    improvement_vs_persistence_percent: float | None,
+) -> dict[str, Any]:
+    """Provide a cautious train/CV/test fit diagnosis for a regression model."""
+    train_gap = (
+        100.0 * (test_mae - train_mae) / train_mae
+        if train_mae > 0 else None
+    )
+    cv_test_gap = (
+        100.0 * (test_mae - cv_mae) / cv_mae
+        if cv_mae > 0 else None
+    )
+
+    if selected_model == "zero_change_persistence" or (
+        improvement_vs_persistence_percent is not None
+        and improvement_vs_persistence_percent <= 0.0
+        and test_r2 <= 0.0
+    ):
+        classification = "baseline_dominated_weak_predictive_fit"
+        explanation = (
+            "Zero-change persistence is selected or learned models fail to beat it. "
+            "This is not evidence of overfitting in the selected baseline; the task "
+            "has weak incremental predictive signal under the available features."
+        )
+    elif train_gap is not None and train_gap >= 100.0:
+        classification = "strong_in_sample_overfit"
+        explanation = (
+            "Training MAE is at least twice as good as held-out MAE. This indicates "
+            "strong in-sample overfitting/optimism. Compare grouped-CV and test MAE "
+            "to estimate out-of-sample behaviour; this label is not a causal diagnosis."
+        )
+    elif train_gap is not None and train_gap >= 35.0:
+        classification = "moderate_in_sample_fit_gap"
+        explanation = (
+            "Training MAE is materially lower than held-out MAE, indicating some "
+            "in-sample fit optimism. Grouped-CV versus held-out performance should "
+            "be used to judge whether the model also has unstable generalization."
+        )
+    elif test_r2 <= 0.0:
+        classification = "weak_predictive_fit"
+        explanation = (
+            "Held-out R² is non-positive, so the model does not explain held-out "
+            "target variation better than a constant-mean reference. Treat its "
+            "predictions as weak even if a tolerance rate appears high."
+        )
+    else:
+        classification = "no_strong_overfit_signal"
+        explanation = (
+            "The recorded train/CV/test errors do not show a large fit gap by the "
+            "configured heuristic. This is not proof of generalization to a new system."
+        )
+
+    return {
+        "classification": classification,
+        "explanation": explanation,
+        "train_to_test_mae_gap_percent": train_gap,
+        "cv_to_test_mae_gap_percent": cv_test_gap,
+        "heuristic_only": True,
     }
 
 
@@ -1313,7 +1402,19 @@ def run_grouped_benchmark(
             ),
             "best_grouped_cv_mae_mean": float(cv_rows[0]["cv_mae_mean"]),
             "best_grouped_cv_mae_std": float(cv_rows[0]["cv_mae_std"]),
-            "interpretation_note": "Compare train, grouped cross-validation and held-out errors; the gap alone is not a complete overfitting diagnosis.",
+            "fit_diagnosis": diagnose_generalization(
+                selected_model=best_name,
+                train_mae=train_metrics["mae"],
+                cv_mae=float(cv_rows[0]["cv_mae_mean"]),
+                test_mae=best_metrics["mae"],
+                test_r2=best_metrics["r2_uniform_average"],
+                improvement_vs_persistence_percent=(
+                    100.0 * (persistence_metrics["mae"] - best_metrics["mae"])
+                    / persistence_metrics["mae"]
+                    if persistence_metrics["mae"] > 0 else None
+                ),
+            ),
+            "interpretation_note": "Heuristic fit diagnosis compares in-sample train, grouped CV and held-out test errors; it is not a formal statistical test.",
         },
         "persistence_baseline": persistence_metrics,
         "heldout_mae_improvement_vs_persistence_percent": (
@@ -1430,6 +1531,8 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
         ),
         f"- Train-fit MAE: {metrics.get('train_fit', {}).get('mae', float('nan')):.6f} °C/transition",
         f"- Best grouped-CV MAE: {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_mean', float('nan')):.6f} ± {metrics.get('generalization_analysis', {}).get('best_grouped_cv_mae_std', float('nan')):.6f} °C/transition",
+        f"- Fit diagnosis: {metrics.get('generalization_analysis', {}).get('fit_diagnosis', {}).get('classification', 'not available')}",
+
         "",
         "## Held-out test performance",
         "",
@@ -1471,6 +1574,13 @@ def write_markdown_report(metrics: dict[str, Any], output: Path) -> None:
             "- Prequential evaluation predicts before updating from each observed test target; each test run resets to the training-only RLS state.",
         ]
     lines += [
+        "", "## Train / grouped-CV / held-out fit diagnosis",
+        "",
+        f"- Diagnosis: {metrics.get('generalization_analysis', {}).get('fit_diagnosis', {}).get('classification', 'not available')}",
+        f"- Explanation: {metrics.get('generalization_analysis', {}).get('fit_diagnosis', {}).get('explanation', 'not available')}",
+        f"- Train-to-test MAE gap: {metrics.get('generalization_analysis', {}).get('fit_diagnosis', {}).get('train_to_test_mae_gap_percent', float('nan')):.2f}%",
+        f"- Grouped-CV-to-test MAE gap: {metrics.get('generalization_analysis', {}).get('fit_diagnosis', {}).get('cv_to_test_mae_gap_percent', float('nan')):.2f}%",
+        "- This is a diagnostic heuristic, not a formal proof of underfitting or overfitting.",
         "", "## Interpretation and limitations",
         "",
         "- These measurements come from the specific source server or server-room environment; they are not observations from the proposed three-zone enclosure.",

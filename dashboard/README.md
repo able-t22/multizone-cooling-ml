@@ -58,3 +58,25 @@ identity/calibration, timestamp and missing-data handling, authenticated
 transport, actuator command isolation, and hardware fail-safe design. The
 dashboard must remain read-only until those interfaces and safety controls are
 independently validated.
+
+
+## Measured-data lab (latest real-world pipeline)
+
+The **Measured-data lab** tab accepts:
+- `real_world_pipeline_summary.json` from the real-world pipeline artifact;
+- one or more individual `metrics.json` files from `outputs/bmc/`, `outputs/bmc_60s/`, and `outputs/aau/`;
+- `outputs/feature_ablation/summary.json` and `outputs/horizon_analysis/summary.json`;
+- processed BMC, AAU, or three-zone enclosure telemetry CSVs.
+
+It presents training-fit, grouped-CV and held-out MAE, held-out RMSE/R², improvement versus zero-change persistence, and regression error-tolerance rates. It explicitly labels tolerance rates as **not classification accuracy**. A fit-gap heuristic flags baseline-dominated tasks and possible overfitting using training, grouped-CV and held-out results.
+
+For a CSV with multiple `run_id` values, select one independent run before plotting. The viewer recognises BMC component-temperature and fan-RPM columns, AAU server-room temperature columns, and the canonical three-zone enclosure temperature/fan command/RPM schema. Command percentages and measured RPM are plotted separately.
+
+Install using both dependency sets:
+
+```bash
+python -m pip install -r requirements-real-world.txt -r requirements-dashboard.txt
+streamlit run dashboard/app.py
+```
+
+The measured-data tab is read-only. It does not connect to data sources, sensors, or actuators.
