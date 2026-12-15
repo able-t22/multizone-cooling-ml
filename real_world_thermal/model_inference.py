@@ -74,8 +74,8 @@ def engineer_measured_features(df: pd.DataFrame, task: str) -> pd.DataFrame:
         d["Supply_to_Inlet_Delta"] = d["Cooling Supply Avg."] - d["Inlet Temp. Avg."]
         d["Cooling_Power_Ratio"] = d["PIT"] / (d["PDC"].abs() + 0.05)
         rid = d["run_id"].astype(str)
-        d["experiment_family"] = rid.str.replace(r"_\\d+percent$", "", regex=True)
-        d["nominal_load_pct"] = pd.to_numeric(rid.str.extract(r"_(\\d+)percent$")[0], errors="coerce")
+        d["experiment_family"] = rid.str.replace(r"_\d+percent$", "", regex=True)
+        d["nominal_load_pct"] = pd.to_numeric(rid.str.extract(r"_(\d+)percent$")[0], errors="coerce")
         d["load_band"] = pd.cut(
             d["nominal_load_pct"], bins=[0, 25, 50, 75, 100],
             labels=["0-25", "25-50", "50-75", "75-100"], include_lowest=True,
