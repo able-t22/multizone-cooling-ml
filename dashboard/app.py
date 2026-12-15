@@ -6,6 +6,7 @@ Install the optional UI dependency with: pip install -r requirements-dashboard.t
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import pandas as pd
 import streamlit as st
 
@@ -24,6 +25,10 @@ from dashboard.real_world import (
     measured_fan_columns,
     measured_temperature_columns,
     tolerance_rate_rows,
+)
+from dashboard.improved_models import (
+    load_release_metrics,
+    predict_with_released_model,
 )
 
 
@@ -383,6 +388,97 @@ with measured_tab:
         "a timestamped commanded-PWM history. AAU is a server-room inlet-temperature dataset and "
         "does not contain individual fan RPM. Keep these benchmarks separate."
     )
+
+    release_metrics = load_release_metrics()
+    if release_metrics:
+        st.markdown("### Improved measured-data model release")
+        st.caption(
+            "Five repeated run-disjoint outer holdouts. Model selection used grouped cross-validation "
+            "inside training runs only. The two datasets are separate tasks; do not compare their raw "
+            "error magnitudes directly."
+        )
+        score_rows = []
+        for key, item in release_metrics.get("datasets", {}).items():
+            outer = item.get("heldout_outer_splits", {})
+            score_rows.append({
+                "dataset": item.get("label", key),
+                "forecast horizon": item.get("horizon", "n/a"),
+                "model": item.get("model", "n/a"),
+                "held-out MAE": outer.get("mae_mean"),
+                "MAE split SD": outer.get("mae_population_sd"),
+                "held-out RMSE": outer.get("rmse_mean"),
+                "RMSE split SD": outer.get("rmse_population_sd"),
+                "held-out R²": outer.get("r2_mean"),
+                "R² split SD": outer.get("r2_population_sd"),
+                "MAE reduction vs persistence (%)": outer.get("mae_reduction_vs_persistence_percent"),
+                "wins vs persistence": f"{outer.get('wins_vs_persistence', 0)}/{outer.get('split_count', 0)}",
+                "error units": item.get("error_unit", "source units"),
+            })
+        if score_rows:
+            st.dataframe(pd.DataFrame(score_rows), use_container_width=True, hide_index=True)
+        for key, item in release_metrics.get("datasets", {}).items():
+            outer = item.get("heldout_outer_splits", {})
+            previous = item.get("previous_model", {})
+            st.markdown(f"**{item.get('label', key)} — fit assessment:** {item.get('fit_assessment', 'not recorded')}")
+            if previous:
+                st.caption(
+                    f"Previous model ({previous.get('name', 'baseline')}): "
+                    f"MAE {previous.get('mae_mean', float('nan')):.4f}, "
+                    f"RMSE {previous.get('rmse_mean', float('nan')):.4f}, "
+                    f"R² {previous.get('r2_mean', float('nan')):.3f}. "
+                    f"Current model: MAE {outer.get('mae_mean', float('nan')):.4f}, "
+                    f"RMSE {outer.get('rmse_mean', float('nan')):.4f}, "
+                    f"R² {outer.get('r2_mean', float('nan')):.3f}."
+                )
+        st.caption(
+            "R² is explained variation, not classification accuracy. Standard deviations show variation "
+            "across repeated splits, not independent-sample confidence intervals."
+        )
+
+    st.subheader("Run the released model on prepared measured telemetry")
+    task = st.selectbox(
+        "Forecasting task",
+        ["BMC ~60 seconds", "AAU next observation"],
+        key="improved_measured_task",
+    )
+    artifact_name = (
+        "bmc60_blended_final_model.joblib"
+        if task == "BMC ~60 seconds"
+        else "aau_extratrees_final_model.joblib"
+    )
+    model_directory = Path(__file__).resolve().parents[1] / "real_world_thermal" / "model_release"
+    model_path = model_directory / artifact_name
+    if not model_path.is_file():
+        st.info(
+            f"To enable live inference, place the released model artifact at "
+            f"`real_world_thermal/model_release/{artifact_name}`. "
+            "The model files are provided in the improved model evidence package."
+        )
+    inference_csv = st.file_uploader(
+        "Prepared measured transition CSV (not a raw source CSV)",
+        type=["csv"],
+        key="improved_model_inference_csv",
+    )
+    st.caption(
+        "Use the pipeline's processed BMC component-temperature transitions or AAU inlet-temperature "
+        "transitions. The adapter uses current/past measurements within each run and ignores target columns."
+    )
+    if inference_csv is not None and model_path.is_file():
+        if st.button("Run released model", key="run_improved_measured_model"):
+            try:
+                inference_frame = pd.read_csv(inference_csv)
+                prediction_frame = predict_with_released_model(inference_frame, task)
+                st.success(f"Generated {len(prediction_frame):,} forecast rows.")
+                st.dataframe(prediction_frame, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "Download forecast CSV",
+                    data=prediction_frame.to_csv(index=False).encode("utf-8"),
+                    file_name=("bmc60_forecasts.csv" if task == "BMC ~60 seconds" else "aau_next_observation_forecasts.csv"),
+                    mime="text/csv",
+                    key="download_improved_measured_forecasts",
+                )
+            except Exception as exc:
+                st.error(f"Could not run the released model: {exc}")
 
     metrics_uploads = st.file_uploader(
         "Upload real_world_pipeline_summary.json or individual dataset metrics.json files",
