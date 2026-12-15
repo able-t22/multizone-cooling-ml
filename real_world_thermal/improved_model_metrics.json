@@ -1,0 +1,85 @@
+{
+  "release": "improved-measured-models-v1",
+  "evidence_type": "Measured public telemetry only; BMC and AAU evaluated separately.",
+  "evaluation_protocol": {
+    "outer_validation": "Five repeated 80/20 GroupShuffleSplit evaluations; entire run_id groups held out.",
+    "model_selection": "Grouped cross-validation performed only within each training split.",
+    "variability": "Reported standard deviations describe variation across repeated splits; they are not independent-sample confidence intervals.",
+    "leakage_controls": "No future target values used as model features; lag and rolling features are constructed within each independent run."
+  },
+  "datasets": {
+    "BMC_60s": {
+      "label": "BMC server component telemetry",
+      "horizon": "Approximately 60 seconds ahead; median measured target interval 66 seconds.",
+      "independent_runs": 124,
+      "prepared_transitions": 23197,
+      "source": "https://github.com/arealuser/bmcdata",
+      "pinned_commit": "24904fa9a9bac49a3f6f3198bb04e1be5e2707ea",
+      "model": "65% LightGBM + 35% Ridge(alpha=100), blend weight selected using grouped out-of-fold predictions.",
+      "targets": [
+        "Cpu1_Temp",
+        "Cpu2_Temp",
+        "Chipset_Temp",
+        "Chipset2_Temp"
+      ],
+      "error_unit": "Processed BMC source units; the CSV export omits original OpenBMC Scale/ReadingUnits, so these are not independently calibrated °C.",
+      "heldout_outer_splits": {
+        "mae_mean": 0.2007828526856965,
+        "mae_population_sd": 0.012520503295913404,
+        "rmse_mean": 0.30573495714747356,
+        "rmse_population_sd": 0.009054389587775253,
+        "r2_mean": 0.5694514890128802,
+        "r2_population_sd": 0.0646130835675741,
+        "grouped_cv_mae_mean": 0.2163590791193865,
+        "persistence_mae_mean": 0.2543101947654409,
+        "mae_reduction_vs_persistence_percent": 21.048052017385512,
+        "wins_vs_persistence": 5,
+        "split_count": 5
+      },
+      "previous_model": {
+        "name": "Ridge(alpha=10), history-v2",
+        "mae_mean": 0.229473,
+        "rmse_mean": 0.330228,
+        "r2_mean": 0.459826
+      },
+      "fit_assessment": "No strong overfitting signal: mean held-out MAE is below the mean grouped-CV MAE across the repeated splits. The grouped outer holdout is the primary performance estimate."
+    },
+    "AAU_next_observation": {
+      "label": "AAU server-room inlet-temperature telemetry",
+      "horizon": "Next measured observation, approximately 2 seconds.",
+      "independent_runs": 16,
+      "prepared_transitions": 11504,
+      "source": "https://zenodo.org/records/24831920",
+      "doi": "10.5281/zenodo.24831920",
+      "version": "v2",
+      "model": "Regularised ExtraTreesRegressor (60 trees, max_depth=8, min_samples_leaf=20, max_features=0.85).",
+      "target": "Inlet-temperature change",
+      "error_unit": "°C",
+      "heldout_outer_splits": {
+        "mae_mean": 1.9789201,
+        "mae_population_sd": 0.1925,
+        "rmse_mean": 2.5633156,
+        "rmse_population_sd": 0.187,
+        "r2_mean": 0.4811061,
+        "r2_population_sd": 0.0764,
+        "grouped_cv_mae_mean": 1.8391664,
+        "persistence_mae_mean": 2.5909388,
+        "mae_reduction_vs_persistence_percent": 23.62,
+        "wins_vs_persistence": 5,
+        "split_count": 5
+      },
+      "previous_model": {
+        "name": "Ridge(alpha=10), history-v2",
+        "mae_mean": 2.221912,
+        "rmse_mean": 2.764937,
+        "r2_mean": 0.398012
+      },
+      "fit_assessment": "Some in-sample optimism is present, but held-out MAE is only about 7.6% above grouped-CV MAE. This is not a severe overfitting pattern; predictive fit remains moderate."
+    }
+  },
+  "scope_notes": [
+    "BMC and AAU are different forecasting tasks and their scores must not be ranked directly against each other.",
+    "BMC has measured fan RPM but not timestamp-aligned fan command history; AAU has no individual fan RPM.",
+    "These public datasets support forecasting research only. They do not validate the proposed enclosure geometry, active fan probing, fan-fault response or N−1 recovery."
+  ]
+}
