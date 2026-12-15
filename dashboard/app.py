@@ -502,7 +502,7 @@ with measured_tab:
             st.markdown("### Train / grouped-CV / held-out comparison")
             st.dataframe(pd.DataFrame(all_rows), use_container_width=True, hide_index=True)
             st.caption(
-                "MAE/RMSE are in °C per recorded target transition. R² measures explained target variation. "
+                "MAE/RMSE units are dataset-specific: BMC uses processed source units (not calibrated °C), while AAU uses °C. R² measures explained target variation. "
                 "For regression there is no single classification-style accuracy percentage."
             )
 
